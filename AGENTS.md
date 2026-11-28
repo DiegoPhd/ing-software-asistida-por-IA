@@ -36,6 +36,12 @@ H004 adds the PostgreSQL adaptor plus the container runtime: `src/adapters/outbo
 
 Ruff is configured in `pyproject.toml` (`target-version = "py310"`, `select = ["E4", "E7", "E9", "F", "TID"]`) plus nested `ruff.toml` files for the domain, application and inbound boundaries. There is no formatter or type checker configured.
 
+## Canonical checkout only: never work in a worktree
+- Always work in the canonical checkout (`starter-project`), the directory this file lives in. Never create a Git or OpenCode worktree (`opencode.worktree_create`) and never accept a task in one.
+- If the session starts in a worktree (a path under `~/.local/share/opencode/worktree/...`), do not edit files there: move the session to the canonical checkout (`session.move`) or stop and ask. Report the move before continuing.
+- Edits are applied once, in the canonical checkout, and published through the challenge branch and its PR to `main` (see Conventions). Never duplicate a change across checkouts.
+- Do not "fix" this by committing or pushing from a worktree: a worktree is a temporary checkout, not a place to deliver the reto.
+
 ## Do not "fix" remaining intentional debt
 - `find_open_duplicates` only applies the structural filter (active, same component, different id); similarity and the severity window are domain rules in `assess_duplicates`, never SQL. Do not push them into the adapter.
 - Duplicate alerts never merge, re-key or modify previous incidents; `duplicate_group_key` is resolved by the domain and inherited from the oldest original.
