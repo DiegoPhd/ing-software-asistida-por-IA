@@ -8,7 +8,9 @@
         "uv",
         "run",
         "--no-sync",
-        "incidentops-mcp"
+        "python",
+        "-m",
+        "src.adapters.inbound.mcp_server"
       ],
       "environment": {
         "DATABASE_URL": "postgresql://incidentops:incidentops@localhost:5432/incidentops",
