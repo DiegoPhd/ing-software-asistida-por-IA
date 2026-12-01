@@ -135,10 +135,11 @@ políticas y mapeo fila → entidad vive exclusivamente en
 `src/adapters/outbound/`.
 
 La misma composición DEBE decidir qué implementación de `TriageClassifierPort` se
-inyecta: el agente con IA sólo cuando exista clave del proveedor y el soporte que
-ADR-011 exige; en cualquier otro caso, el clasificador determinista del dominio. La
-construcción del clasificador NO DEBE abrir conexiones, ejecutar DDL ni leer la
-clave en el dominio.
+inyecta: el agente con IA siempre que exista clave del proveedor, con independencia
+del motor de almacenamiento; el índice semántico es un soporte opcional que sólo
+habilita la recuperación de contexto y no condiciona la inyección. En cualquier otro
+caso se inyecta el clasificador determinista del dominio. La construcción del
+clasificador NO DEBE abrir conexiones, ejecutar DDL ni leer la clave en el dominio.
 
 **Razón**: `typing.Protocol` mantiene el acoplamiento estructural y permite dobles
 en memoria; una raíz de composición única hace que cambiar de motor, de modelo o de
@@ -256,7 +257,11 @@ disponibilidad. Reglas no negociables:
 5. **Auditoría de la estrategia**: la respuesta del caso de uso DEBE declarar qué
    camino produjo la clasificación. Una degradación silenciosa está prohibida.
 6. **Alcance**: el clasificador de triaje NO DEBE decidir `duplicate_group_key`,
-   escribir en el índice semántico ni participar en la transacción de alta.
+   escribir en el índice semántico ni ejecutar E/S dentro del cerrojo de alta. La
+   clasificación ocurre antes del cerrojo y su resultado sólo es una entrada de la
+   operación: la única escritura en `incidents` sigue siendo el `INSERT` estricto y
+   la estrategia y el contexto histórico sólo se publican en la respuesta, nunca se
+   persisten como datos del incidente.
 
 **Razón**: ADR-011 relaja la restricción derivada de §I y §II —triaje
 exclusivamente determinista— sin tocar la pureza del núcleo. El proveedor mejora
@@ -329,9 +334,11 @@ defecto es P2.
 - `TriageClassifierPort` es el único contrato que la aplicación conoce; el agente
   con IA (`src/adapters/outbound/`) y el clasificador determinista lo satisfacen
   de forma estructural.
-- La raíz de composición inyecta el agente sólo cuando dispone de
-  `GEMINI_API_KEY` y del soporte definido en ADR-011; en cualquier otro escenario
-  inyecta el clasificador determinista sin abrir conexiones ni ejecutar DDL.
+- La raíz de composición inyecta el agente siempre que disponga de
+  `GEMINI_API_KEY`, con independencia del motor de almacenamiento, y el índice
+  semántico es un soporte opcional que sólo habilita la recuperación de contexto;
+  en cualquier otro escenario inyecta el clasificador determinista sin abrir
+  conexiones ni ejecutar DDL.
 - La ausencia de `GEMINI_API_KEY` es un estado válido y no un error de arranque.
 - Un fallo del proveedor, un timeout, un error de red, una cuota agotada o una
   salida inválida se degradan a `strategy="heuristic_fallback"` con resultado
@@ -339,6 +346,11 @@ defecto es P2.
 - La estrategia aplicada (`heuristic_fallback` o la del camino asistido) DEBE
   formar parte de la respuesta auditable y los diagnósticos van a `stderr`, nunca
   a `stdout`.
+- Una operación publicada (REST, CLI o MCP) informa únicamente
+  `strategy="langgraph_agent"` o `strategy="heuristic_fallback"`; el valor heredado
+  `"heuristic"` es interno del dominio y NO PUEDE publicarse, ni como clasificación
+  asistida ni para ocultar una degradación. Los contratos de transporte rechazan
+  cualquier otro literal.
 - Ninguna prueba unitaria, de aceptación o de contrato del clasificador con IA
   llama a la red, a Gemini ni a PostgreSQL; se usan dobles de prueba del puerto y
   del proveedor.
@@ -460,4 +472,4 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 esta Constitución describe obligaciones. Ante conflicto, prevalece la
 Constitución.
 
-**Version**: 1.3.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-11-30
+**Version**: 1.4.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-01

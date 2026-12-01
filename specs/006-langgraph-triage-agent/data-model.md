@@ -41,12 +41,13 @@ determinista y el agéntico.
 |---|---|---|---|
 | `"langgraph_agent"` | `LangGraphTriageAgent` con propuesta válida | La vía agéntica clasificó | Sí |
 | `"heuristic_fallback"` | `RuleBasedTriageClassifier` o respaldo del agente | La vía agéntica no pudo usarse y clasificó el baseline | Sí |
-| `"heuristic"` | `classify_impact` invocado directamente | Valor heredado del camino determinista sin clasificador inyectado | No (sólo uso directo/pruebas) |
+| `"heuristic"` | `classify_impact` invocado directamente (sin clasificador inyectado) | Valor heredado del `dataclass` por compatibilidad | **No**: el transporte lo rechaza |
 
-`"heuristic"` **nunca** se usa para ocultar una degradación de la vía agéntica (FR-002). El valor
-por defecto del `dataclass` es `"heuristic"` por compatibilidad; la composición de producción
-siempre inyecta una implementación del puerto, de modo que las operaciones publicadas sólo
-informan `"langgraph_agent"` o `"heuristic_fallback"`.
+`"heuristic"` **nunca** se publica: no es una degradación declarada ni una clasificación asistida.
+El valor por defecto del `dataclass` se conserva sólo para no romper constructores anteriores y la
+composición de producción siempre inyecta una implementación del puerto, de modo que las operaciones
+publicadas sólo informan `"langgraph_agent"` o `"heuristic_fallback"`. El contrato de transporte tipa
+la estrategia con esos dos literales (FR-002, SC-010).
 
 ### 1.3 `RuleBasedTriageClassifier` (`src/adapters/outbound/langgraph_triage_agent.py`)
 
@@ -91,7 +92,8 @@ TriageClassifierPort (Protocol, runtime_checkable)
 **Comportamiento**
 
 - `triage_incident(incident_id, raw_text)`: valida y delega en el clasificador inyectado; si es
-  `None`, llama a `classify_impact`.
+  `None`, llama a `classify_impact` para no romper usos directos, pero ese resultado
+  (`strategy="heuristic"`) no es publicable: el contrato de transporte lo rechaza (FR-002).
 - `create_incident(...)`: valida identificador, texto, título e instante; clasifica con el mismo
   clasificador; construye el `Incident`; detecta duplicados y persiste. La clasificación ocurre
   fuera del cerrojo por componente.
@@ -103,11 +105,12 @@ TriageClassifierPort (Protocol, runtime_checkable)
 |---|---|---|---|
 | `incident` | `Incident` | — | Incidente persistido |
 | `duplicate` | `DuplicateAssessment \| DuplicateDetectionResult` | — | Aviso informativo de duplicados |
-| `triage_strategy` | `str` | `"heuristic"` | Estrategia del triaje que clasificó el alta |
-| `similar_incident_ids` | `Tuple[str, ...]` | `()` | Contexto histórico del triaje |
+| `triage_strategy` | `str` | sin defecto (obligatorio) | Estrategia del triaje que clasificó el alta |
+| `similar_incident_ids` | `Tuple[str, ...]` | sin defecto (obligatorio) | Contexto histórico del triaje |
 
-Los dos campos nuevos se añaden al final y **no** forman parte de `Incident`: no se escriben en
-`incidents` ni en el índice (FR-019).
+Los dos campos nuevos se añaden al final, son obligatorios y **no** forman parte de `Incident`: no
+se escriben en `incidents` ni en el índice (FR-019). Al ser obligatorios, el transporte no puede
+publicar una estrategia vacía o un defecto engañoso.
 
 ## 3. Estado interno del agente
 
@@ -198,8 +201,13 @@ El equipo publicado es siempre el canónico; la propuesta del modelo se contrast
 | `recommended_team` | string | Sí | Catálogo cerrado |
 | `rationale` | string | Sí | Texto libre |
 | `duplicate_group_key` | string \| null | Sí | `null` en triaje directo |
-| `strategy` | string | Sí | `langgraph_agent` \| `heuristic_fallback` \| `heuristic` |
+| `strategy` | string | Sí | `langgraph_agent` \| `heuristic_fallback`; el transporte rechaza `heuristic` |
 | `similar_incident_ids` | array de string | Sí | ≤ 3, único, sin el propio id |
+
+El documento lo emite `src/adapters/inbound/triage_contract.py` (`TriageResponse` +
+`to_triage_response`), compartido por REST, CLI y MCP; ningún canal publica
+`asdict(TriageResult)`. `TriageRequest` declara `extra="forbid"` y un parámetro de consulta fuera
+del contrato responde `422 TRIAGE_SOLICITUD_INVALIDA`.
 
 ### 6.2 Documento de alta (`IncidentCreatedResponse`)
 
@@ -207,8 +215,12 @@ Conserva los once campos vigentes y añade:
 
 | Campo | Tipo JSON | Obligatorio | Regla |
 |---|---|---:|---|
-| `triage_strategy` | string | Sí | Mismos literales y semántica que `strategy` |
+| `triage_strategy` | string | Sí | Mismos literales y semántica que `strategy`: `langgraph_agent` \| `heuristic_fallback` |
 | `similar_incident_ids` | array de string | Sí | Mismo contrato que en triaje |
+
+Ambos son obligatorios y se mapean en `lifecycle_contract.to_incident_created_response`, que sigue
+usando `extra="forbid"`: por eso los dos campos deben añadirse al modelo y al mapeo en el mismo
+commit.
 
 `duplicate_group_key`, `is_duplicate` y `duplicate_of` conservan exactamente su significado: la
 recuperación de contexto **no** decide duplicados (FR-013).

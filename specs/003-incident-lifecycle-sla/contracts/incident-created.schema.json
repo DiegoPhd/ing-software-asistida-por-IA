@@ -81,8 +81,8 @@
     },
     "triage_strategy": {
       "type": "string",
-      "enum": ["langgraph_agent", "heuristic_fallback", "heuristic"],
-      "description": "Estrategia del triaje que clasificó el alta. Las operaciones publicadas informan langgraph_agent o heuristic_fallback; heuristic es el valor heredado del camino determinista directo. No se persiste."
+      "enum": ["langgraph_agent", "heuristic_fallback"],
+      "description": "Estrategia del triaje que clasificó el alta. Sólo se publican estos dos valores; heuristic es interno del dominio y el transporte lo rechaza. No se persiste."
     },
     "similar_incident_ids": {
       "type": "array",

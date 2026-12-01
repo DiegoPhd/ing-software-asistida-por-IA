@@ -79,7 +79,7 @@ Todos usan `application/problem+json` con `type`, `title`, `status`, `detail`, `
 | 422 | `TRIAGE_ID_DEMASIADO_LARGO` | Identificador de más de 64 caracteres |
 | 422 | `TRIAGE_TEXTO_VACIO` | Texto vacío o sólo espacios |
 | 422 | `TRIAGE_TEXTO_DEMASIADO_LARGO` | Texto de más de 10 000 caracteres |
-| 422 | `TRIAGE_SOLICITUD_INVALIDA` | Campo desconocido, cuerpo no conforme o JSON inválido |
+| 422 | `TRIAGE_SOLICITUD_INVALIDA` | Campo desconocido en el cuerpo, parámetro de consulta desconocido o repetido, cuerpo no conforme o JSON inválido |
 | 500 | `TRIAGE_ERROR_INTERNO` | Fallo inesperado; no expone detalles internos |
 
 La validación de entrada ocurre **antes** de invocar al agente y antes de tocar el almacenamiento.
@@ -88,7 +88,8 @@ Una entrada vacía no produce documento parcial ni clasificación.
 ## Reglas de paridad
 
 - La CLI (`triage`) y la herramienta MCP (`triage_incident`) devuelven los mismos valores para el
-  mismo reporte y el mismo historial. Sólo cambia el sobre del canal.
+  mismo reporte y el mismo historial. Sólo cambia el sobre del canal. Los tres canales publican el
+  mismo `TriageResponse` de `triage_contract.py`.
 - `strategy` es obligatoria: una degradación nunca es silenciosa.
 - `similar_incident_ids` es una lista JSON; una lista vacía es válida.
 - Las referencias históricas son sólo contexto: no cambian por sí mismas la severidad, el

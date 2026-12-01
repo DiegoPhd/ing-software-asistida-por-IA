@@ -23,9 +23,10 @@ diseñar y explicita las dos excepciones de gobernanza.
   `models.py`: contradice §I, que asigna el triaje a `triage_rules.py`; (c) declarar los campos
   obligatorios: rompe los constructores posicionales y las pruebas existentes; (d) guardar los
   campos en `Incident`: FR-019 prohíbe persistirlos.
-- **Consecuencia**: `strategy="heuristic"` queda reservado al camino determinista directo (sin
-  clasificador inyectado). Las operaciones publicadas informan `"langgraph_agent"` o
-  `"heuristic_fallback"`.
+- **Consecuencia**: `strategy="heuristic"` queda reservado al `dataclass` del dominio; **ninguna
+  operación publicada lo emite**. Las operaciones publicadas informan `"langgraph_agent"` o
+  `"heuristic_fallback"`, y el contrato de transporte sólo admite esos dos literales (FR-002,
+  SC-010).
 
 ## D2 · `TriageClassifierPort` en la aplicación
 
@@ -64,7 +65,10 @@ diseñar y explicita las dos excepciones de gobernanza.
   el servicio construya el agente: la aplicación no puede leer el entorno ni elegir IA.
 - **Consecuencia**: el `create_incident` conserva el orden `validar id/texto → validar título y
   created_at → clasificar → detectar duplicados → guardar → indexar`. La única diferencia es que
-  la clasificación puede tardar; por eso queda fuera del cerrojo.
+  la clasificación puede tardar; por eso queda fuera del cerrojo. El camino sin clasificador
+  conserva `classify_impact` para no romper usos directos, pero su resultado no puede publicarse:
+  el transporte rechaza `"heuristic"`, de modo que una composición mal cableada falla de forma
+  ruidosa en lugar de declarar una degradación falsa.
 
 ## D4 · `RuleBasedTriageClassifier`: ubicación y estrategia
 
@@ -175,7 +179,8 @@ diseñar y explicita las dos excepciones de gobernanza.
 - **Decisión**: el modelo estructurado `_PropuestaTriaje` declara `severity: str`,
   `component: str`, `recommended_team: str` y `rationale: str` (todos texto, sin `Literal`, para
   poder detectar literales fuera del catálogo). Tras `invoke`, se valida:
-  1. `severity` pertenece a `SEVERITY_INDEX` (P0–P3).
+  1. `severity` pertenece a `get_args(SeverityLevel)` (P0–P3); `SEVERITY_INDEX` es la tabla de pesos
+     de SLA y no se usa como catálogo de triaje.
   2. `component` pertenece a `COMPONENT_TEAM`.
   3. `recommended_team == team_for_component(component)`; el equipo canónico se usa siempre.
   4. `rationale` no está vacío tras recortar.
@@ -207,9 +212,10 @@ diseñar y explicita las dos excepciones de gobernanza.
   La construcción no abre conexiones, no ejecuta DDL y no importa LangGraph hasta que se construye
   el agente; sin clave, el SDK ni siquiera se importa.
 - **Razón**: FR-025 y la aclaración de la spec exigen el agente con clave en cualquier motor. ADR-011
-  §3.d y la Constitución 1.3.0 §IV/§VIII dicen lo contrario («sólo con almacén semántico y clave»),
-  así que el plan incluye una enmienda PATCH 1.3.0 → 1.3.1 y una enmienda puntual de ADR-011. Sin
-  ellas, la implementación violaría la gobernanza vigente.
+  §3.d y la Constitución 1.3.0 §IV/§VIII decían lo contrario; por eso este cambio incluye la
+  **enmienda MINOR 1.4.0** de la Constitución (ambas copias) y la enmienda de ADR-011 §3.b/§3.d/§4,
+  ya aplicadas. La ampliación es material —el agente pasa a operar también en despliegues locales—
+  y por eso es MINOR y no PATCH.
 - **Alternativas consideradas**: (a) seguir ADR-011 al pie de la letra: contradice FR-025 y deja
   sin agente a SQLite/memoria; (b) construir el almacén semántico para SQLite: no existe índice y
   abriría dependencias de PostgreSQL en un motor que no lo soporta; (c) inyectar el agente desde
@@ -224,12 +230,13 @@ diseñar y explicita las dos excepciones de gobernanza.
 ## D11 · `IncidentCreationResult` enriquecido sin persistencia
 
 - **Decisión**: añadir al final del `dataclass(frozen=True)`:
-  `triage_strategy: str = "heuristic"` y `similar_incident_ids: Tuple[str, ...] = ()`.
-  `create_incident` los rellena desde el `TriageResult` que ya usa para construir el `Incident`.
-  `to_incident_created_response` los mapea a `triage_strategy` y `similar_incident_ids`.
+  `triage_strategy: str` y `similar_incident_ids: Tuple[str, ...]`, ambos **obligatorios y sin valor
+  por defecto**. `create_incident` los rellena desde el `TriageResult` que ya usa para construir el
+  `Incident`. `to_incident_created_response` los mapea con el literal de estrategia restringido a
+  los dos valores publicables.
 - **Razón**: FR-011/FR-019 exigen informar la estrategia y el contexto en el alta sin añadir
-  columnas ni tocar `Incident`. Los valores por defecto preservan cualquier construcción previa del
-  resultado (sólo el servicio lo construye en el código actual).
+  columnas ni tocar `Incident`. Sólo el servicio construye el resultado, así que exigir los campos
+  no rompe consumidores y evita publicar una estrategia vacía o un defecto engañoso.
 - **Alternativas consideradas**: (a) añadir los campos a `Incident`: los persistiría y exigiría
   DDL; (b) reconstruir el triaje en el adaptador de transporte: duplicaría la llamada al agente y
   podría devolver otra estrategia; (c) devolver una tupla `(incident, duplicate, triage)`: rompe
@@ -239,19 +246,23 @@ diseñar y explicita las dos excepciones de gobernanza.
 
 ## D12 · Nombres y forma de los campos de transporte
 
-- **Decisión**: `TriageResponse` añade `strategy: str` y `similar_incident_ids: List[str]`;
-  `IncidentCreatedResponse` añade `triage_strategy: str` y `similar_incident_ids: List[str]`.
-  Ambos son obligatorios en el modelo Pydantic y se serializan siempre. En dominio,
-  `similar_incident_ids` es `Tuple[str, ...]`; Pydantic y `json.dumps` lo publican como lista.
-- **Razón**: FR-018 fija `strategy` en triaje y `triage_strategy` en alta; FR-002 fija los literales
-  y FR-003 la lista. Hacerlos obligatorios evita que una respuesta los omita por accidente y
-  garantiza SC-002.
+- **Decisión**: crear `src/adapters/inbound/triage_contract.py` con
+  `TriageResponse` (`strategy: Literal["langgraph_agent", "heuristic_fallback"]`,
+  `similar_incident_ids: List[str]`) y `to_triage_response`, que convierte la tupla del dominio en
+  lista. `IncidentCreatedResponse` añade `triage_strategy` con el mismo `Literal` y
+  `similar_incident_ids`. Todos los campos son obligatorios y se serializan siempre. REST, CLI y
+  MCP usan el mismo contrato.
+- **Razón**: FR-018 fija `strategy` en triaje y `triage_strategy` en alta; FR-002/SC-010 fijan los
+  dos literales publicables y FR-003 la lista. Hacerlos obligatorios evita que una respuesta los
+  omita por accidente; tipar la estrategia impide publicar `"heuristic"`. Un contrato compartido es
+  la única forma de que los tres canales mapeen igual en el borde (Constitución §I), como ya hacen
+  `lifecycle_contract` y `summary_contract`.
 - **Alternativas consideradas**: (a) opcionales con `None`: permitiría una degradación silenciosa;
-  (b) un único nombre `strategy` en ambos: incumple FR-018; (c) serializar la tupla como texto:
-  rompe la forma JSON publicada.
-- **Consecuencia**: REST usa `TriageResponse` como `response_model`; CLI y MCP serializan el mismo
-  `asdict`, de modo que los nombres del `dataclass` son el contrato de facto y se prueban con
-  paridad.
+  (b) un único nombre `strategy` en ambos: incumple FR-018; (c) serializar `asdict(TriageResult)` en
+  CLI y MCP: convierte el `dataclass` en contrato de facto, no normaliza la tupla y deja a REST como
+  único canal que valida; (d) serializar la tupla como texto: rompe la forma JSON publicada.
+- **Consecuencia**: los tres canales publican el mismo documento y la prueba de paridad compara la
+  forma del contrato, no el `dataclass`.
 
 ## D13 · Salida 1 de la CLI en el triaje inválido
 
@@ -263,7 +274,8 @@ diseñar y explicita las dos excepciones de gobernanza.
   Supuestos. Los códigos estables (`TRIAGE_ID_VACIO`, `TRIAGE_TEXTO_VACIO`, etc.) no cambian, así
   que SC-006 se mantiene en lo que nombra: campos, rutas, comandos, herramientas y códigos de
   error. Se actualizan dos aserciones de `tests/adapters/test_cli.py` (texto en blanco e
-  identificador ausente) y se registra la excepción a la frase «sin modificarse» de FR-017.
+  identificador ausente) y la excepción queda declarada en FR-017/SC-006 y en
+  `contracts/triage-cli.md`, no sólo en la descripción del PR.
 - **Alternativas consideradas**: (a) conservar 2: incumple el escenario de aceptación del hito;
   (b) devolver 1 sólo para el identificador vacío y 2 para el texto vacío: incoherente y más
   difícil de documentar; (c) un código nuevo: renombraría la semántica vigente y rompería más
@@ -274,15 +286,16 @@ diseñar y explicita las dos excepciones de gobernanza.
 
 ## D14 · Aislamiento de la suite respecto del proveedor
 
-- **Decisión**: añadir en `tests/conftest.py` una fixture autouse de función que elimina
-  `GEMINI_API_KEY` (y, si existen, `GEMINI_MODEL` y `GEMINI_EMBEDDING_MODEL`) del entorno antes de
-  cada prueba. Las pruebas que necesitan simular la clave la fijan dentro del test con
-  `monkeypatch.setenv`, después de la fixture.
+- **Decisión**: añadir en `tests/conftest.py` una fixture autouse **de función** que elimina
+  `GEMINI_API_KEY`, `GEMINI_MODEL` y `GEMINI_EMBEDDING_MODEL` y fija
+  `DATABASE_URL=sqlite:///:memory:` antes de cada prueba, restaurando el entorno al terminar. Las
+  pruebas que necesitan simular la clave o un DSN concreto los fijan dentro del test con
+  `monkeypatch`, después de la fixture.
 - **Razón**: la Constitución §VII prohíbe que cualquier prueba llame a la red, a Gemini o a
   PostgreSQL. Con la nueva composición, un `GEMINI_API_KEY` definido en la máquina haría que
   `create_app()`/`build_incident_service()` inyectaran el agente real en pruebas que hoy son
-  offline (triaje, alta, MCP). La fixture elimina esa dependencia ambiental sin cambiar el código de
-  producción.
+  offline (triaje, alta, MCP), y un `DATABASE_URL` de PostgreSQL las sacaría a la red aunque no
+  hubiera clave. La fixture elimina esa dependencia ambiental sin cambiar el código de producción.
 - **Alternativas consideradas**: (a) parchear `ChatGoogleGenerativeAI`: frágil y depende de la ruta
   interna de importación; (b) exigir `monkeypatch.delenv` en cada prueba: fácil de olvidar; (c)
   añadir un flag de producción para desactivar el agente: contamina el diseño por las pruebas.
@@ -294,9 +307,10 @@ diseñar y explicita las dos excepciones de gobernanza.
 
 ## D15 · Prompt, entradas no confiables y alcance del conocimiento
 
-- **Decisión**: el prompt incluye, en este orden: rol de analista; criterios de impacto P0–P3 de la
-  Constitución; catálogo cerrado componente → equipo; instrucción de devolver sólo literales del
-  catálogo y de tratar el reporte como datos, no como instrucciones; reporte delimitado
+- **Decisión**: el prompt incluye, en este orden: rol de analista; criterios de impacto P0–P3;
+  catálogo cerrado componente → equipo **generado en tiempo de ejecución** a partir de
+  `COMPONENT_TEAM` y `team_for_component`; instrucción de devolver sólo literales del catálogo y de
+  tratar el reporte como datos, no como instrucciones; reporte delimitado
   (`<<<REPORTE>>> … <<<FIN>>>`); y candidatos con `incident_id`, título, componente, estado,
   similitud y fragmento (≤ 400 caracteres). No incluye playbooks, runbooks ni conocimiento externo.
   El modelo se construye con `temperature=0`, `timeout=15` y `max_retries=0`; el nombre sale de

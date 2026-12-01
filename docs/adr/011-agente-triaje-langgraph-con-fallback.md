@@ -1,9 +1,10 @@
 # ADR-011: Triaje agéntico detrás de un puerto con respaldo determinista
 
-- **Estado**: Aceptado
+- **Estado**: Aceptado (enmendado el 2026-12-01)
 - **Fecha**: 2026-11-30
 - **Autor(es)**: Diego Fernando Betancourt Cruz
 - **Reemplaza a**: Reemplazo parcial de la restricción de «motor de triaje exclusivamente determinista por reglas», derivada de la Constitución §I («Núcleo determinista único»), §II («Dominio puro y auditable») y la sección «Triaje, lote y duplicados». ADR-003 no la enuncia literalmente: solo fija la topología hexagonal y la regla de dependencia, que este ADR conserva. La enmienda constitucional se tramita en el mismo PR con `/speckit.constitution`.
+- **Enmienda (2026-12-01)**: la composición de §3.d y el trade-off «Dependencia de configuración» de §4 se amplían: el agente se inyecta siempre que exista `GEMINI_API_KEY`, con cualquier motor de almacenamiento, y el índice semántico pasa a ser un soporte opcional que sólo habilita la recuperación de contexto. Se corrige además §3.b y el diagrama: la fachada determinista vive en `src/adapters/outbound/`, junto al agente, no en el dominio. La decisión estructural —puerto, adaptador y respaldo determinista— no cambia; la enmienda constitucional es MINOR (1.3.0 → 1.4.0).
 
 ---
 
@@ -142,9 +143,11 @@ de comprobación de componentes. `RuleBasedTriageClassifier` es una fachada pura
 sobre esa función: expone un método `classify`, no importa el puerto ni la
 aplicación y satisface el `Protocol` de forma estructural. Esa ausencia de
 importación es deliberada: el dominio no gana una arista saliente y la
-conformidad se comprueba con pruebas, no con herencia. `team_for_component`
-sigue siendo la única autoridad para resolver el equipo dentro del catálogo
-cerrado.
+conformidad se comprueba con pruebas, no con herencia. La fachada vive en
+`src/adapters/outbound/`, junto al agente, porque es el adaptador determinista que
+la composición inyecta cuando no hay clave; la regla de impacto, en cambio, no se
+mueve del dominio. `team_for_component` sigue siendo la única autoridad para
+resolver el equipo dentro del catálogo cerrado.
 
 **c) Agente en un adaptador de salida.** `LangGraphTriageAgent` vive en
 `src/adapters/outbound/`. Recupera incidentes parecidos a través de
@@ -160,12 +163,14 @@ de modo que el caso de uso pueda exponerla. El agente nunca decide
 duplicados de H003 y H005.
 
 **d) Composición única.** `src/adapters/outbound/factory.py` inyecta el agente
-sólo cuando la composición dispone de almacén semántico (PostgreSQL) y
-`GEMINI_API_KEY`; en cualquier otro caso inyecta el clasificador determinista.
-La aplicación no elige, sólo recibe. El arranque no abre conexiones ni ejecuta
-DDL por el hecho de construir el clasificador, y el agente importa LangGraph y
-LangChain de forma perezosa para que la ausencia del proveedor no impida importar
-el módulo.
+siempre que `GEMINI_API_KEY` esté presente, con independencia del motor de
+almacenamiento; en cualquier otro caso inyecta el clasificador determinista. La
+aplicación no elige, sólo recibe. El índice semántico —que sólo existe con
+PostgreSQL— es un soporte opcional: sin él el agente clasifica con el texto y
+`similar_incident_ids` queda vacío, sin degradar la estrategia. El arranque no abre
+conexiones ni ejecuta DDL por el hecho de construir el clasificador, y el agente
+importa LangGraph y LangChain de forma perezosa para que la ausencia del proveedor
+no impida importar el módulo.
 
 **e) Gobernanza.** La enmienda no deroga §I ni §II: el núcleo sigue siendo puro
 y determinista, y el baseline sigue viviendo en el dominio. Lo que se amplía es
@@ -177,7 +182,6 @@ editan.
 ```mermaid
 flowchart LR
     subgraph Dominio
-        R["RuleBasedTriageClassifier<br/>classify_impact"]
         T["TriageResult<br/>catálogo cerrado"]
     end
     subgraph Aplicacion["Aplicación"]
@@ -187,6 +191,7 @@ flowchart LR
     end
     subgraph Adaptadores
         F["Raíz de composición"]
+        R["RuleBasedTriageClassifier<br/>fachada sobre classify_impact"]
         G["LangGraphTriageAgent"]
         M["LangGraph + Gemini"]
         V["PgVectorIncidentSemanticStore"]
@@ -255,9 +260,12 @@ stack y el índice ya aprobados en H005 en lugar de introducir un motor nuevo.
     `Protocol` sin heredar de él, y `typing.Protocol` no comprueba la firma en
     tiempo de ejecución. Un cambio en el puerto puede dejar el baseline
     desalineado sin error de importación; hacen falta pruebas de contrato.
-  - **Dependencia de configuración**: el agente sólo se compone con PostgreSQL y
-    clave; en SQLite, en memoria o sin clave el triaje vuelve a ser puramente
-    léxico. La mejora de recall no está disponible en todos los despliegues.
+  - **Dependencia de configuración**: el agente se compone con `GEMINI_API_KEY` en
+    cualquier motor; sin clave el triaje vuelve a ser puramente léxico. El índice
+    histórico sólo existe con PostgreSQL, así que en SQLite o memoria el agente
+    clasifica sin contexto y `similar_incident_ids` queda vacío. La mejora de recall
+    está disponible en todos los despliegues; la de contexto, sólo donde hay
+    almacén semántico.
   - **Respaldo opaco**: si la estrategia no se audita, una caída del proveedor
     parece una clasificación normal. La respuesta del caso de uso debe declarar
     qué camino produjo la clasificación y los diagnósticos deben ir a `stderr`,

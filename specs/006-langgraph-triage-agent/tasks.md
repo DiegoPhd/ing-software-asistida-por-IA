@@ -19,8 +19,9 @@ pruebas se escriben **antes** de la implementación de su historia.
 `E-01`…`E-05` y `E-06`/`E-07` cubren el alta y la compatibilidad. No se silencia ninguno.
 
 **Organización**: dominio y aplicación quedan verdes (Fase 2) antes de tocar cualquier adaptador.
-Después, una fase por historia de usuario en orden de prioridad. Las tareas de gobernanza
-(Constitución 1.3.1, ADR-011 y `docs/ROADMAP.md`) están cerradas y **no** forman parte de esta lista.
+Después, una fase por historia de usuario en orden de prioridad. La gobernanza (Constitución 1.4.0,
+ADR-011 y `docs/ROADMAP.md`) se cerró en el cambio de especificación y **no** genera tareas de
+implementación; las enmiendas ya están aplicadas en `docs/` y `.specify/`.
 
 ## Formato: `[ID] [P?] [Story] Descripción`
 
@@ -42,9 +43,11 @@ prueba de la capacidad.
 - [ ] T001 Verificar que no se añade ninguna dependencia: ejecutar `uv sync --frozen` y confirmar que
       `pyproject.toml` y `uv.lock` quedan sin cambios; si el lock cambiara, detenerse y justificarlo
       antes de continuar.
-- [ ] T002 [P] Añadir en `tests/conftest.py` una fixture autouse de sesión que retire
-      `GEMINI_API_KEY` del entorno (y lo restaure al terminar), para que la suite nunca dependa de la
-      máquina del desarrollador (D14, FR-022).
+- [ ] T002 [P] Añadir en `tests/conftest.py` una fixture autouse **de función** que retire
+      `GEMINI_API_KEY`, `GEMINI_MODEL` y `GEMINI_EMBEDDING_MODEL` del entorno y fije
+      `DATABASE_URL=sqlite:///:memory:` (restaurando todo al terminar), para que la suite nunca
+      dependa de la máquina del desarrollador ni abra PostgreSQL (D14, FR-022, §VII). Las pruebas
+      que simulan la clave o un DSN concreto los fijan con `monkeypatch` dentro del test.
 
 ---
 
@@ -67,10 +70,13 @@ deben quedar verdes.
       `classify(incident_id, raw_text)` y comprobar que satisface `TriageClassifierPort` por
       conformidad estructural (`isinstance` con `runtime_checkable`), según `data-model.md` §2.1.
 - [ ] T005 [P] Ampliar `tests/application/test_services.py`: el servicio delega en el clasificador
-      inyectado en `triage_incident` y en `create_incident`; sin clasificador usa `classify_impact`;
-      la validación de `incident_id`/`raw_text` ocurre **antes** de invocar al clasificador; y el
-      resultado del alta transporta `data-model.md` §2.3 `IncidentCreationResult.triage_strategy` y
-      §2.3 `IncidentCreationResult.similar_incident_ids` sin escribirlos en el `Incident`.
+      inyectado en `triage_incident` y en `create_incident`; sin clasificador usa `classify_impact`
+      y ese resultado (`strategy="heuristic"`) **no puede publicarse** (el contrato de transporte lo
+      rechaza); la validación de `incident_id`/`raw_text` ocurre **antes** de invocar al
+      clasificador; y el resultado del alta transporta `data-model.md` §2.3
+      `IncidentCreationResult.triage_strategy` y §2.3
+      `IncidentCreationResult.similar_incident_ids` sin escribirlos en el `Incident` (FR-002,
+      SC-010).
 
 ### Implementación (dominio y aplicación)
 
@@ -84,8 +90,8 @@ deben quedar verdes.
 - [ ] T008 Estructurar en `src/application/services.py`: parámetro
       `triage_classifier: Optional[TriageClassifierPort] = None` **al final** del constructor, helper
       privado `_clasificar` usado por `triage_incident` y `create_incident`, y los dos campos nuevos
-      al final de `IncidentCreationResult` poblados desde el resultado del triaje
-      (`data-model.md` §2.2 `IncidentService.triage_classifier`, §2.3
+      **obligatorios y sin defecto** al final de `IncidentCreationResult`, poblados desde el
+      resultado del triaje (`data-model.md` §2.2 `IncidentService.triage_classifier`, §2.3
       `IncidentCreationResult.triage_strategy`, `IncidentCreationResult.similar_incident_ids`).
       La clasificación ocurre antes del cerrojo por componente y nunca escribe en `incidents`.
 - [ ] T009 **Checkpoint de dominio y aplicación**: ejecutar
@@ -116,21 +122,27 @@ y `similar_incident_ids` presente (lista vacía sin almacén).
       con el reporte `INC-6001` de la spec, sin las palabras `"502"` ni `"urgente"` (E-01).
 - [ ] T011 [P] [US1] Crear `tests/adapters/test_langgraph_triage_agent.py` con la prueba de propuesta
       válida del LLM falso (severidad, componente, equipo canónico, `rationale` recortado) y la del
-      prompt: criterios P0–P3, catálogo cerrado componente→equipo, reporte delimitado y candidatos con
-      título, componente, estado, similitud y fragmento ≤ 400 caracteres (FR-007, D15).
+      prompt: criterios P0–P3, catálogo cerrado componente→equipo **igual al del dominio**
+      (`COMPONENT_TEAM` y `team_for_component`), reporte delimitado y candidatos con título,
+      componente, estado, similitud y fragmento ≤ 400 caracteres (FR-007, D15). La igualdad del
+      catálogo se comprueba contra el dominio, no contra una lista escrita en la prueba.
 
 ### Implementación de US1
 
-- [ ] T012 [P] [US1] Añadir a `TriageResponse` en `src/adapters/inbound/api/schemas.py` los campos
-      `strategy: str` y `similar_incident_ids: List[str]`, obligatorios y aditivos
-      (`data-model.md` §6.1 `TriageResponse.strategy`, `TriageResponse.similar_incident_ids`).
+- [ ] T012 [P] [US1] Crear `src/adapters/inbound/triage_contract.py` con `TriageResponse`
+      (`strategy: Literal["langgraph_agent", "heuristic_fallback"]`,
+      `similar_incident_ids: List[str]`) y `to_triage_response`, que convierte la tupla del dominio
+      en lista; `api/schemas.py` conserva `TriageRequest` y le añade
+      `model_config = ConfigDict(extra="forbid")`. Los tres canales publican este contrato y ninguno
+      usa `asdict(TriageResult)` (`data-model.md` §6.1, D12, D18, D19, FR-020).
 - [ ] T013 [US1] Crear `src/adapters/outbound/langgraph_triage_agent.py` con: `RuleBasedTriageClassifier`
       como fachada sobre `classify_impact` (`strategy="heuristic_fallback"`), `_PropuestaTriaje`
       (cuatro campos de texto), estado tipado `TypedDict(total=False)`, nodo `retrieve_similar_incidents`
       que de momento devuelve lista vacía, nodo `reason_triage` con
       `ChatGoogleGenerativeAI(temperature=0, timeout=15, max_retries=0)` construido sólo en la
       invocación, `Command(goto=...)` hacia `__end__` o `fallback_rule_based`, imports perezosos de
-      LangGraph/LangChain y `_log` a `stderr` (`data-model.md` §3 `LangGraphTriageAgent.candidates`,
+      LangGraph/LangChain, prompt con catálogo y criterios **generados desde el dominio** (sin
+      literales copiados) y `_log` a `stderr` (`data-model.md` §3 `LangGraphTriageAgent.candidates`,
       `.llm_failed`, `.result`, `.strategy`; §3.1).
 
 **Checkpoint**: E-01 en verde y el adaptador existe con imports perezosos.
@@ -228,12 +240,14 @@ conservan su significado.
       `test_bdd_e04_rechazo_de_entradas_invalidas_antes_del_agente`: HTTP `422` con
       `TRIAGE_TEXTO_VACIO`, consola con salida `1` y `TRIAGE_ID_VACIO`, y `ToolError` de MCP con el
       mismo código; un clasificador espía demuestra que el agente y el almacén no se invocan
-      (E-04, FR-014).
+      (E-04, FR-014). Incluir el rechazo de un campo desconocido en el cuerpo y de un parámetro de
+      consulta fuera del contrato con `422 TRIAGE_SOLICITUD_INVALIDA` (FR-020).
 - [ ] T023 [US4] Añadir a `tests/test_spec_006_triage_agent.py` la función
       `test_bdd_e05_paridad_de_triaje_entre_rest_cli_y_mcp`: mismo servicio y mismo LLM falso;
       la CLI se ejecuta parcheando `src.adapters.inbound.cli.build_incident_service` y MCP con
-      `create_server(servicio)` + `call_tool`; comparar `severity`, `component`, `recommended_team`,
-      `strategy` y `similar_incident_ids` (E-05, FR-016).
+      `create_server(servicio)` + `call_tool`; los tres documentos se comparan **con la misma forma**
+      del contrato `triage_contract` en `severity`, `component`, `recommended_team`, `strategy` y
+      `similar_incident_ids`, y ninguno contiene `"heuristic"` (E-05, FR-016, SC-010).
 - [ ] T024 [US4] Añadir a `tests/test_spec_006_triage_agent.py` la función
       `test_bdd_e06_alta_enriquecida_con_triage_strategy`: REST, CLI y MCP de alta confirman
       `triage_strategy` y `similar_incident_ids` junto a los campos vigentes; verificar que el
@@ -256,24 +270,31 @@ conservan su significado.
 ### Implementación de US4
 
 - [ ] T029 [P] [US4] Añadir a `IncidentCreatedResponse` en
-      `src/adapters/inbound/lifecycle_contract.py` los campos `triage_strategy: str` y
-      `similar_incident_ids: List[str]` (obligatorios, aditivos) y mapearlos en
+      `src/adapters/inbound/lifecycle_contract.py` los campos obligatorios
+      `triage_strategy: Literal["langgraph_agent", "heuristic_fallback"]` y
+      `similar_incident_ids: List[str]`, sin valores por defecto, y mapearlos en
       `to_incident_created_response` desde el resultado del alta (`data-model.md` §6.2
-      `IncidentCreatedResponse.triage_strategy`, `IncidentCreatedResponse.similar_incident_ids`).
+      `IncidentCreatedResponse.triage_strategy`, `IncidentCreatedResponse.similar_incident_ids`;
+      FR-002, SC-010). `IncidentCreationResult` gana los dos campos al final, también sin defecto,
+      para que no pueda publicarse una estrategia vacía (D11, D20).
 - [ ] T030 [P] [US4] Ajustar en `src/adapters/inbound/api/app.py` el endpoint de triaje para publicar
-      los campos nuevos del `TriageResponse` y actualizar su docstring; el alta ya serializa por
-      contrato compartido.
+      `to_triage_response(resultado)` y rechazar parámetros de consulta fuera del contrato con
+      `TRIAGE_SOLICITUD_INVALIDA` mediante `_rechazar_parametros(request, set(), ...)`; actualizar
+      el detalle `TRIAGE` de `api/errors.py` para mencionar los campos desconocidos (FR-020). El alta
+      ya serializa por contrato compartido.
 - [ ] T031 [P] [US4] En `src/adapters/inbound/cli.py`, hacer que `triage` salga `1` ante
-      `ValidationError` (manteniendo `2` para `--raw-text`/`--file` y errores de archivo) y
-      confirmar que el documento JSON incluye `strategy` y `similar_incident_ids` (D13, E-04).
-- [ ] T032 [P] [US4] En `src/adapters/inbound/mcp_server.py`, serializar los campos nuevos en
-      `triage_incident` y `create_incident` y reescribir sus docstrings detallados: qué hace, valor y
-      semántica de `strategy`/`triage_strategy`, regla de `similar_incident_ids`, naturaleza de sólo
-      lectura y códigos estables (`contracts/triage-mcp.md`).
+      `ValidationError` (manteniendo `2` para `--raw-text`/`--file` y errores de archivo) y publicar
+      el documento con `to_triage_response(...).model_dump(mode="json")` (D13, D18, E-04).
+- [ ] T032 [P] [US4] En `src/adapters/inbound/mcp_server.py`, publicar `triage_incident` con
+      `to_triage_response(...).model_dump(mode="json")` (nunca `asdict(TriageResult)`) y reescribir
+      su docstring y el de `create_incident`: qué hace, valor y semántica de
+      `strategy`/`triage_strategy`, regla de `similar_incident_ids`, naturaleza de sólo lectura y
+      códigos estables (`contracts/triage-mcp.md`, D18).
 - [ ] T033 [P] [US4] Ampliar `src/adapters/inbound/api/ruff.toml` con las prohibiciones de
-      `langgraph`, `langchain`, `langchain-google-genai`, `pgvector` y
-      `src.adapters.outbound.langgraph_triage_agent`; comprobar que `src/adapters/inbound/ruff.toml`
-      ya prohíbe el adaptador del agente.
+      `langgraph`, `langchain`, `langchain_core`, `langchain_google_genai`, `pgvector` y
+      `src.adapters.outbound.langgraph_triage_agent`; añadir `langchain` a `src/domain/ruff.toml` y
+      `src/application/ruff.toml`, y `os` a `src/application/ruff.toml` (§IV/§VI); comprobar que
+      `src/adapters/inbound/ruff.toml` ya prohíbe el adaptador del agente.
 
 **Checkpoint**: E-04, E-05, E-06 y E-07 en verde y los tres canales publican los mismos valores.
 
@@ -284,23 +305,30 @@ conservan su significado.
 - [ ] T034 [P] Auditar y ajustar los contratos JSON: `specs/003-incident-lifecycle-sla/contracts/incident-created.schema.json`
       (dos claves obligatorias y aditivas) y `specs/003-incident-lifecycle-sla/contracts/create-api.md`
       (ejemplo y reglas de paridad); confirmar que `specs/006-langgraph-triage-agent/contracts/triage.schema.json`
-      y `contracts/creation-delta.md` describen exactamente lo implementado. No se toca
+      (enum de estrategia con dos valores publicables) y `contracts/creation-delta.md` describen
+      exactamente lo implementado. No se toca
       `specs/002-active-incidents-summary/contracts/summary.schema.json` (D17).
 - [ ] T035 [P] Verificar la coherencia de `specs/006-langgraph-triage-agent/contracts/triage-api.md`,
       `contracts/triage-cli.md` y `contracts/triage-mcp.md` con la implementación final (estados,
       códigos y campos), y corregir cualquier desviación documental.
 - [ ] T036 [P] Actualizar `README.md` y `AGENTS.md` con la arquitectura de H006 (puerto, agente,
-      fachada, composición, fixture offline) y los comandos de validación; no modificar
-      `docs/ROADMAP.md`, `docs/adr/011-*.md` ni `docs/constitution.md` (gobierno ya cerrado).
+      fachada, composición, fixture offline) y los comandos de validación. En `AGENTS.md`: añadir
+      `TriageClassifierPort` a la lista de puertos (línea ~61), describir la matriz de composición
+      clave → agente con o sin almacén y corregir la línea de códigos de salida (línea ~73) para
+      declarar que el triaje de la consola sale `1` ante entrada inválida de aplicación. En
+      `README.md`: actualizar la línea de códigos de salida (`0` éxito, `2` entrada inválida de
+      argumentos, `1` error de aplicación) y documentar `strategy`/`triage_strategy`. No reabrir
+      `docs/constitution.md` ni `docs/adr/011-*.md`: la enmienda ya está aplicada.
 - [ ] T037 Ejecutar y dejar limpio `uv run ruff check src/` (sin `noqa` nuevos) verificando las
       fronteras de `src/domain/ruff.toml`, `src/application/ruff.toml`,
       `src/adapters/inbound/ruff.toml` y `src/adapters/inbound/api/ruff.toml`.
 - [ ] T038 Ejecutar `uv run pytest -v` y confirmar la suite completa en verde, incluidos
       `tests/test_spec_006_triage_agent.py` y `tests/adapters/test_langgraph_triage_agent.py`, sin
       red, sin Gemini, sin PostgreSQL y sin Docker.
-- [ ] T039 Comprobar el aislamiento de la credencial: definir `GEMINI_API_KEY` en el entorno y
-      repetir la suite de `tests/test_spec_006_triage_agent.py`; la fixture de `tests/conftest.py`
-      debe impedir cualquier llamada real y la suite debe seguir verde.
+- [ ] T039 Comprobar el aislamiento del entorno: definir `GEMINI_API_KEY`, `GEMINI_MODEL` y
+      `DATABASE_URL` (un DSN PostgreSQL inalcanzable) y repetir `uv run pytest tests/test_spec_006_triage_agent.py -v`;
+      la fixture de `tests/conftest.py` debe neutralizar las cuatro variables (incluida
+      `GEMINI_EMBEDDING_MODEL`), impedir cualquier llamada real y dejar la suite en verde.
 - [ ] T040 Ejecutar la validación de `specs/006-langgraph-triage-agent/quickstart.md` (secciones 3 a
       6) con `$env:PYTHONIOENCODING='utf-8'` y confirmar `heuristic_fallback` sin clave, la salida
       `1` de la CLI ante entrada vacía y la paridad del documento en los tres canales.
@@ -316,8 +344,8 @@ conservan su significado.
 - **Fase 3 (US1)**: depende de T006–T009.
 - **Fase 4 (US3)**: depende de T013 (módulo del agente) y T008 (campos del resultado del alta).
 - **Fase 5 (US2)**: depende de T013 y T017 (el agente ya está compuesto).
-- **Fase 6 (US4)**: depende de T006–T009 (dominio/aplicación) y de T012 (DTO de triaje); para la
-  paridad real conviene cerrar US1, US3 y US2.
+- **Fase 6 (US4)**: depende de T006–T009 (dominio/aplicación) y de T012 (contrato compartido de
+  triaje); para la paridad real conviene cerrar US1, US3 y US2.
 - **Fase 7 (Pulido)**: depende de todas las historias.
 
 ### Dependencias entre historias

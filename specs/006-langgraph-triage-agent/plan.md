@@ -17,9 +17,13 @@ incluso sin credencial, con el proveedor caído o con una propuesta fuera del ca
 > compatibilidad de contratos.
 >
 > **Nota de gobierno**: la inyección del agente con clave aunque no exista índice histórico
-> (FR-025 y punto 4 del encargo) contradice ADR-011 §3.d y la Constitución 1.3.0 §IV/§VIII. El plan
-> la resuelve con una **enmienda PATCH 1.3.0 → 1.3.1** y una **enmienda puntual de ADR-011** en el
-> mismo PR, antes de integrar. Sin esa enmienda, la puerta constitucional queda en ERROR.
+> (FR-025 y punto 4 del encargo) contradice lo que decía ADR-011 §3.d y la Constitución 1.3.0
+> §IV/§VIII. Por eso este mismo cambio ejecuta la **enmienda MINOR 1.3.0 → 1.4.0** de la
+> Constitución (ambas copias: `docs/constitution.md` y `.specify/memory/constitution.md`) y la
+> **enmienda puntual de ADR-011** (§3.b, §3.d, §4 y diagrama). Es una ampliación material —el
+> agente pasa a operar en cualquier motor y, por tanto, también en despliegues locales— y no un
+> PATCH de redacción. Sin esa enmienda, la matriz de composición del punto 4 incumple la
+> gobernanza vigente.
 
 ## Resumen
 
@@ -97,42 +101,43 @@ historial de 10 000 incidentes sin degradar la exactitud (SC-009).
 
 *PUERTA: debe pasar antes de la Fase 0. Reevaluada tras el diseño de la Fase 1.*
 
-La verificación se hace contra **`.specify/memory/constitution.md` 1.3.0** (idéntica a
-`docs/constitution.md`). El diseño cumple los principios, pero **exige dos trámites de gobierno que
-se ejecutan en el mismo PR, antes de integrar**:
+La verificación se hace contra **`.specify/memory/constitution.md` 1.4.0** (idéntica a
+`docs/constitution.md`). El diseño cumple los principios, y la enmienda de gobierno que antes
+quedaba pendiente **ya está aplicada en este cambio**:
 
-1. **Enmienda PATCH 1.3.0 → 1.3.1** (aclaración, no cambio de obligaciones de negocio):
-   - §IV, párrafo de composición: donde dice «el agente con IA sólo cuando exista clave del
-     proveedor **y el soporte que ADR-011 exige**», debe decir que el agente se inyecta **siempre
-     que exista la clave del proveedor**, con o sin almacén semántico, y que la ausencia de índice
-     sólo omite la recuperación de contexto.
-   - §VIII y la sección «Triaje asistido por IA y respaldo determinista»: sustituir «y del soporte
-     definido en ADR-011» por «de la credencial del proveedor» y declarar el índice como opcional.
-   - Se actualizan `.specify/memory/constitution.md` y `docs/constitution.md` (son copias
-     idénticas), el bloque de versión y las fechas.
-2. **Enmienda puntual de ADR-011** (§3.d y §4 «Dependencia de configuración»): el agente se compone
-   con `GEMINI_API_KEY` y el índice semántico es opcional; se añade una nota de enmienda fechada
-   2026-12-01. No se crea un ADR nuevo porque la decisión estructural (puerto + adaptador +
-   respaldo) no cambia.
-
-Sin estos dos trámites, la matriz de composición del punto 4 incumple la Constitución vigente y la
-puerta es **ERROR**. Con ellos, la puerta pasa.
+1. **Enmienda MINOR 1.3.0 → 1.4.0** (ya redactada en ambos ficheros):
+   - §IV, párrafo de composición: el agente se inyecta siempre que exista la clave del proveedor,
+     con cualquier motor, y el índice semántico es un soporte opcional que sólo habilita la
+     recuperación de contexto.
+   - §VIII.2: misma regla; se retira la referencia a «el soporte definido en ADR-011».
+   - §VIII.6: se precisa el alcance —la clasificación ocurre antes del cerrojo y no ejecuta E/S
+     dentro de la escritura; estrategia y contexto no se persisten—.
+   - Se añade la regla de que toda operación publicada informa sólo `langgraph_agent` o
+     `heuristic_fallback`.
+   - Bloque de versión y fecha actualizados.
+2. **Enmienda puntual de ADR-011** (§3.b, §3.d, §4 y diagrama): el agente se compone con
+   `GEMINI_API_KEY` y el índice semántico es opcional; la fachada determinista se dibuja en
+   `outbound/`, donde vive. Nota de enmienda fechada 2026-12-01. No se crea un ADR nuevo porque la
+   decisión estructural (puerto + adaptador + respaldo) no cambia.
+3. Si el mantenedor rechazara la enmienda en revisión, la alternativa es la fila «PostgreSQL +
+   clave» como única habilitada para el agente; el resto de H006 no cambia. No se implementa la
+   matriz sin gobernanza vigente.
 
 | Principio / invariante | Estado | Evidencia o acción requerida |
 |---|---|---|
-| I. Núcleo determinista único | PASS | `TriageResult` y `classify_impact` siguen en `src/domain/triage_rules.py`; el catálogo y `team_for_component` no se duplican. Los DTO sólo transportan. |
+| I. Núcleo determinista único | PASS | `TriageResult` y `classify_impact` siguen en `src/domain/triage_rules.py`; el catálogo y `team_for_component` no se duplican. El prompt se **genera** desde `COMPONENT_TEAM` y `team_for_component`, sin copiar literales. Los DTO sólo transportan. |
 | II. Dominio puro y auditable | PASS | Los dos campos nuevos son datos con valor por defecto; no se añaden imports, reloj, entorno ni E/S. `classify_impact` conserva precedencia, defecto y orden de componentes. |
-| III. Arquitectura hexagonal estricta | PASS | Puerto en `application/`; agente y fachada determinista en `outbound/`; REST/CLI/MCP sólo traducen. La fachada determinista no importa la aplicación (conformidad estructural del `Protocol`); el agente sólo importa el puerto semántico que implementa. |
-| IV. Puertos explícitos y composición única | PASS con enmienda | `TriageClassifierPort` es `typing.Protocol`; `factory.build_incident_service` es el único punto que decide la implementación y lee la clave. La enmienda 1.3.1 alinea «soporte» con FR-025. |
+| III. Arquitectura hexagonal estricta | PASS | Puerto en `application/`; agente y fachada determinista en `outbound/`; REST/CLI/MCP sólo traducen con el contrato compartido `inbound/triage_contract.py`. La fachada determinista no importa la aplicación (conformidad estructural del `Protocol`); el agente sólo importa el puerto semántico que implementa. |
+| IV. Puertos explícitos y composición única | PASS | `TriageClassifierPort` es `typing.Protocol`; `factory.build_incident_service` es el único punto que decide la implementación y lee la clave. La enmienda 1.4.0 alinea la composición con FR-025. |
 | V. Stack gobernado | PASS | No hay dependencias nuevas; LangGraph y `langchain-google-genai` ya están aprobados y se importan de forma perezosa. |
-| VI. Fronteras verificadas con Ruff | PASS | Dominio y aplicación ya prohíben LangGraph/LangChain/pgvector; `inbound/ruff.toml` ya prohíbe `langgraph_triage_agent`; se amplía `api/ruff.toml` con las mismas prohibiciones para cerrar el hueco del paquete HTTP. |
-| VII. BDD y pruebas ejecutables | PASS con excepción justificada | Siete escenarios E-01…E-07 en `tests/test_spec_006_triage_agent.py`; dobles en memoria y LLM falso. Se actualizan **sólo aserciones de forma**: el documento de alta añade dos claves en `test_spec_003_lifecycle_sla.py` y el triaje de la CLI pasa a salida 1 en dos pruebas de `test_cli.py` (decisión E-04). Ningún campo, ruta, comando ni código estable cambia. |
-| VIII. Triaje asistido por IA | PASS | El baseline sigue en el dominio; el agente está confinado a `outbound/`; toda salida inválida degrada a `heuristic_fallback`; la estrategia se audita; no decide duplicados ni escribe el índice. |
+| VI. Fronteras verificadas con Ruff | PASS | Dominio y aplicación prohíben `langgraph`, `langchain`, `langchain_core`, `langchain_google_genai`, `mcp`, `pydantic`, `psycopg` y `pgvector`; la aplicación además prohíbe `os` para no consultar el entorno. `inbound/ruff.toml` prohíbe el adaptador del agente y `api/ruff.toml` se amplía con las mismas prohibiciones. |
+| VII. BDD y pruebas ejecutables | PASS con excepciones justificadas | Siete escenarios E-01…E-07 en `tests/test_spec_006_triage_agent.py`; dobles en memoria y LLM falso. Se actualizan **sólo aserciones de forma**: el documento de alta añade dos claves en `test_spec_003_lifecycle_sla.py` y el triaje de la CLI pasa a salida 1 en dos pruebas de `test_cli.py` (decisión E-04). Ambas excepciones están declaradas en FR-017/SC-006, no sólo en el PR. Ningún campo, ruta, comando ni código estable cambia. |
+| VIII. Triaje asistido por IA | PASS | El baseline sigue en el dominio; el agente está confinado a `outbound/`; toda salida inválida degrada a `heuristic_fallback`; la estrategia se audita y sólo se publican los dos literales; no decide duplicados, no escribe el índice y no ejecuta E/S dentro del cerrojo del alta. |
 | Invariantes de SLA | PASS | No se tocan política, ventana, 75 %, truncado ni incumplimiento estricto. `create_incident` conserva el orden de validación y el reloj. |
 | Estados del incidente | PASS | El alta sigue produciendo `OPEN`; no hay estados nuevos ni transiciones nuevas. |
 | Contrato de persistencia entre motores | PASS | Sin DDL, sin columnas, sin `UPSERT`; la ruta de alta sigue siendo `INSERT` estricto. `strategy` y `similar_incident_ids` no se escriben. |
 | Deuda deliberada | PASS | Festivos, cerrojo de proceso, `legacy/triage_rules.py` y el índice como proyección derivada no se tocan. El respaldo determinista no se retira. |
-| Gobernanza documental | ACCIÓN | Enmiendas de Constitución y ADR-011; actualización de `AGENTS.md`, `README.md` y `docs/ROADMAP.md` en el mismo PR; contratos de 003 actualizados y 002 justificado sin cambios. |
+| Gobernanza documental | PASS | Enmiendas de Constitución 1.4.0 y ADR-011 aplicadas en este cambio; `AGENTS.md`, `README.md` y `docs/ROADMAP.md` se actualizan en el mismo PR; contratos de 003 actualizados y 002 justificado sin cambios. |
 
 **Reevaluación tras el diseño de la Fase 1**: se mantiene. Los contratos nuevos son aditivos, no
 introducen tipos de dominio paralelos y la única arista nueva (`outbound → application` a través del
@@ -169,10 +174,13 @@ src/
 │                                           #   IncidentCreationResult con estrategia e IDs
 └── adapters/
     ├── inbound/
-    │   ├── api/schemas.py                  # MODIFICADO · TriageResponse + strategy/similar_incident_ids
-    │   ├── api/app.py                      # MODIFICADO · serializa los campos nuevos
-    │   ├── cli.py                          # MODIFICADO · serializa los campos; triaje sale 1 ante
-    │   │                                   #   ValidationError (E-04)
+    │   ├── api/schemas.py                  # MODIFICADO · TriageRequest con extra="forbid"
+    │   ├── triage_contract.py              # NUEVO · TriageResponse + to_triage_response
+    │   │                                   #   (contrato compartido por REST, CLI y MCP)
+    │   ├── api/app.py                      # MODIFICADO · serializa con triage_contract y rechaza
+    │   │                                   #   parámetros fuera del contrato (FR-020)
+    │   ├── cli.py                          # MODIFICADO · serializa con triage_contract; triaje
+    │   │                                   #   sale 1 ante ValidationError (E-04)
     │   ├── mcp_server.py                   # MODIFICADO · triage_incident/create_incident y docstrings
     │   ├── lifecycle_contract.py           # MODIFICADO · IncidentCreatedResponse + mapping
     │   └── api/ruff.toml                   # MODIFICADO · prohíbe el adaptador y los SDK de agentes
@@ -198,7 +206,7 @@ specs/003-incident-lifecycle-sla/contracts/
 └── create-api.md                           # MODIFICADO · ejemplo y reglas de paridad
 
 docs/adr/011-agente-triaje-langgraph-con-fallback.md   # ENMENDADO · composición con clave sin índice
-.specify/memory/constitution.md · docs/constitution.md # ENMENDADOS · PATCH 1.3.1
+.specify/memory/constitution.md · docs/constitution.md # ENMENDADOS · MINOR 1.4.0
 AGENTS.md · README.md · docs/ROADMAP.md                # MODIFICADOS · H006 y comandos
 ```
 
@@ -223,14 +231,17 @@ Salida: [research.md](./research.md). No quedan `NEEDS CLARIFICATION`. Resumen d
 | D7 | Los IDs de contexto se deduplican, se ordenan por similitud y se recortan a 3 en el adaptador | FR-003; el servicio no contiene reglas y el agente es el único productor. |
 | D8 | El respaldo conserva los IDs recuperados | El contexto es independiente de la clasificación y sigue siendo útil si el LLM falla. |
 | D9 | Validación explícita de severidad, componente, equipo y rationale contra el catálogo | La salida del modelo es una propuesta no confiable (FR-007/FR-008/FR-023). |
-| D10 | Composición: clave → agente (almacén sólo en PostgreSQL); sin clave → fachada determinista | FR-025 y punto 4; requiere la enmienda 1.3.1 y la de ADR-011. |
-| D11 | `IncidentCreationResult` gana `triage_strategy` e `similar_incident_ids` con defecto | El transporte recibe la estrategia sin persistirla (FR-011/FR-019). |
-| D12 | `TriageResponse` y `IncidentCreatedResponse` publican los campos con los nombres acordados | `strategy` en triaje y `triage_strategy` en alta (FR-018). |
-| D13 | La CLI de triaje sale 1 ante `ValidationError`; los errores de fuente/argumentos siguen saliendo 2 | E-04/FR-014; se actualizan dos aserciones y se documenta la excepción a FR-017. |
-| D14 | Fixture autouse que retira `GEMINI_API_KEY` de la suite | Garantiza pruebas offline aunque la máquina tenga la clave (§VII). |
-| D15 | Prompt con criterios P0–P3, catálogo cerrado, candidatos y defensa ante instrucciones embebidas | FR-007 y entrada no confiable; sin playbooks ni conocimiento externo (FR-006). |
+| D10 | Composición: clave → agente (almacén sólo en PostgreSQL); sin clave → fachada determinista | FR-025 y punto 4; la enmienda 1.4.0 y la de ADR-011 ya están aplicadas en este cambio. |
+| D11 | `IncidentCreationResult` gana `triage_strategy` e `similar_incident_ids` obligatorios, sin defecto | El transporte recibe la estrategia sin persistirla y no puede publicar un valor vacío (FR-011/FR-019). |
+| D12 | `TriageResponse` y `IncidentCreatedResponse` publican los campos con los nombres acordados desde `inbound/triage_contract.py` | `strategy` en triaje y `triage_strategy` en alta, con dos literales (FR-018, D18). |
+| D13 | La CLI de triaje sale 1 ante `ValidationError`; los errores de fuente/argumentos siguen saliendo 2 | E-04/FR-014; se actualizan dos aserciones y la excepción queda declarada en FR-017/SC-006, no sólo en el PR |
+| D14 | Fixture autouse **de función** que retira `GEMINI_API_KEY`, `GEMINI_MODEL` y `GEMINI_EMBEDDING_MODEL` y fija `DATABASE_URL=sqlite:///:memory:` | Garantiza pruebas offline aunque la máquina tenga clave o PostgreSQL configurados (§VII) |
+| D15 | Prompt con criterios P0–P3 y catálogo cerrado **generados desde el dominio** (no copiados), reporte delimitado y defensa ante instrucciones embebidas | FR-007 y entrada no confiable; una copia literal del catálogo sería una segunda fuente que puede divergir (§I) |
 | D16 | Sin dependencias nuevas; `uv sync --frozen` como verificación | Stack gobernado (§V); LangGraph y Gemini ya están instalados. |
 | D17 | El contrato de alta de 003 se actualiza; el resumen de 002 no cambia | El alta publica los campos nuevos; el resumen no los contiene y su forma es idéntica. |
+| D18 | `src/adapters/inbound/triage_contract.py` con `TriageResponse` y `to_triage_response` como único contrato de los tres canales | REST, CLI y MCP deben publicar el mismo documento; `asdict` del dataclass no es un contrato de transporte (§I) ni normaliza `tuple → list` |
+| D19 | `TriageRequest` con `extra="forbid"` y rechazo de parámetros de consulta con `TRIAGE_SOLICITUD_INVALIDA` | FR-020: el alta y el resumen ya lo hacen; el triaje no puede ignorar campos en silencio |
+| D20 | `strategy`/`triage_strategy` se tipan con `Literal["langgraph_agent", "heuristic_fallback"]` en el transporte | Una respuesta publicada con `"heuristic"` es un contrato incumplido, no una degradación silenciosa (FR-002/SC-010) |
 
 ## Fase 1 · Diseño y Contratos
 
@@ -254,15 +265,19 @@ Puntos contractuales fijados:
   (`__end__` | `fallback_rule_based`). Sin almacén se omite la recuperación; un fallo o un plazo
   agotado del almacén (4 s, hilo demonio) se registra y se continúa. Cualquier fallo o propuesta
   inválida del LLM va al respaldo.
-- **Estrategias**: `"langgraph_agent"` (vía agéntica), `"heuristic_fallback"` (degradación
-  explícita de la vía agéntica o ausencia de credencial) y `"heuristic"` (defecto del camino
-  determinista directo, herencia de H001). Las operaciones publicadas sólo informan las dos
-  primeras.
+- **Estrategias**: `"langgraph_agent"` (vía agéntica) y `"heuristic_fallback"` (degradación
+  explícita de la vía agéntica o ausencia de credencial) son los **únicos valores publicables**;
+  `"heuristic"` sobrevive sólo como defecto del `dataclass` del dominio para no romper
+  constructores anteriores y el contrato de transporte lo rechaza. La composición de producción
+  siempre inyecta una implementación del puerto, de modo que ninguna operación publicada lo emite.
 - **Recuperación**: `only_open=False`, `limit=3`, `min_similarity=0.45`,
-  `exclude_incident_id=incident_id`, consulta = `raw_text`. Resultado: máximo 3 identificadores,
-  sin repetir, en orden de similitud descendente y sin el propio incidente.
-- **Prompt**: criterios P0–P3 de la Constitución, catálogo cerrado componente → equipo, reporte
-  delimitado y candidatos con título, componente, estado, similitud y fragmento (≤ 400 caracteres).
+  `exclude_incident_id=incident_id`, consulta = `raw_text`, plazo máximo de 4 s en hilo demonio.
+  Resultado: máximo 3 identificadores, sin repetir, en orden de similitud descendente y sin el
+  propio incidente. Un plazo agotado equivale a historial no disponible.
+- **Prompt**: criterios P0–P3 y catálogo cerrado componente → equipo **construidos en tiempo de
+  ejecución** a partir de las constantes del dominio (`COMPONENT_TEAM`, `team_for_component`), sin
+  copiar literales; reporte delimitado y candidatos con título, componente, estado, similitud y
+  fragmento (≤ 400 caracteres). La prueba compara el catálogo del prompt con el del dominio.
 - **Modelo**: `ChatGoogleGenerativeAI` con `temperature=0`, `timeout=15`, `max_retries=0`, modelo
   `GEMINI_MODEL` o `gemini-2.5-flash`, construido sólo en la invocación. El constructor acepta
   `llm_factory` y `retrieval_timeout` (4.0 s por defecto) para las pruebas; la raíz de composición
@@ -279,19 +294,25 @@ Puntos contractuales fijados:
   La construcción no abre conexiones, no ejecuta DDL y no lee la clave en el dominio. La selección
   de repositorio y el reloj no cambian.
 - **Transporte**:
-  - `TriageResponse` añade `strategy: str` y `similar_incident_ids: List[str]`; el resto de campos
-    conserva nombre y tipo.
-  - `IncidentCreatedResponse` añade `triage_strategy: str` y `similar_incident_ids: List[str]`;
-    `IncidentCreationResult` los transporta desde el resultado del triaje. No se persisten.
+  - `src/adapters/inbound/triage_contract.py` es el contrato único del triaje: `TriageResponse`
+    añade `strategy: Literal["langgraph_agent", "heuristic_fallback"]` y
+    `similar_incident_ids: List[str]`, y `to_triage_response` convierte la tupla del dominio en
+    lista. REST, CLI y MCP lo comparten; ninguno publica `asdict(TriageResult)`.
+  - `TriageRequest` declara `extra="forbid"` y el endpoint rechaza parámetros de consulta fuera
+    del contrato con `TRIAGE_SOLICITUD_INVALIDA` (FR-020).
+  - `IncidentCreatedResponse` añade `triage_strategy: Literal["langgraph_agent",
+    "heuristic_fallback"]` y `similar_incident_ids: List[str]`, ambos obligatorios;
+    `IncidentCreationResult` los transporta desde el resultado del triaje y no se persisten.
   - REST, CLI y MCP serializan el mismo resultado; las diferencias son sólo de sobre.
 - **Contratos de 003 y 002**: `specs/003-incident-lifecycle-sla/contracts/incident-created.schema.json`
   y `create-api.md` se actualizan porque el documento de alta cambia de forma aditiva.
   `specs/002-active-incidents-summary/contracts/summary.schema.json` **no cambia**: el resumen no
   publica triaje ni contexto histórico y su forma es idéntica.
 - **Errores**: se conservan los códigos estables (`TRIAGE_ID_VACIO`, `TRIAGE_TEXTO_VACIO`,
-  `TRIAGE_*_DEMASIADO_LARGO`, `CREATE_*`). La degradación del proveedor no es un error: HTTP 200,
-  CLI 0 y resultado válido en MCP. La configuración inválida sigue siendo
-  `CONFIG_DATABASE_URL_INVALIDA` (422/2).
+  `TRIAGE_*_DEMASIADO_LARGO`, `CREATE_*`) y se añade `TRIAGE_SOLICITUD_INVALIDA` (422) para cuerpo
+  o parámetros fuera del contrato, que `errors.py` ya resuelve por prefijo de ruta. La degradación
+  del proveedor no es un error: HTTP 200, CLI 0 y resultado válido en MCP. La configuración
+  inválida sigue siendo `CONFIG_DATABASE_URL_INVALIDA` (422/2).
 - **Sólo lectura**: el triaje no escribe el índice, no toca `incidents` y no altera
   `duplicate_group_key` ni `is_duplicate`. En el alta, la única escritura en `incidents` sigue
   siendo el `INSERT` del incidente; la indexación de la proyección derivada `incident_embeddings`
@@ -310,6 +331,7 @@ Puntos contractuales fijados:
 | E-07 contratos anteriores intactos | `::test_bdd_e07_compatibilidad_de_los_contratos_anteriores` |
 | Recuperación, validación, fallback y prompt | `tests/adapters/test_langgraph_triage_agent.py` |
 | Matriz de composición | `tests/adapters/test_factory.py` |
+| Contrato único de triaje y rechazo de campos desconocidos | `tests/adapters/test_api.py`, `test_cli.py` y `test_mcp_server.py` |
 | Conformidad estructural del puerto | `tests/application/test_ports.py` |
 | Delegación del servicio y resultado enriquecido | `tests/application/test_services.py` |
 
@@ -323,8 +345,9 @@ determinista; ninguna prueba abre red, PostgreSQL ni Docker.
 
 ## Orden de Implementación
 
-1. **Gobierno primero**: enmendar la Constitución a 1.3.1 (ambas copias) y ADR-011 §3.d/§4; sin
-   esto no se implementa la matriz de composición.
+1. **Gobierno**: la Constitución 1.4.0 (ambas copias) y ADR-011 §3.b/§3.d/§4 ya están enmendados en
+   este cambio; verificar que `docs/constitution.md` y `.specify/memory/constitution.md` siguen
+   idénticos antes de implementar la matriz de composición.
 2. **Pruebas primero (TDD)**: crear `tests/test_spec_006_triage_agent.py` (E-01…E-07),
    `tests/adapters/test_langgraph_triage_agent.py` y la fixture autouse de aislamiento; ampliar
    `test_ports.py`, `test_services.py`, `test_factory.py`, `test_mcp_server.py` y las dos
@@ -340,23 +363,27 @@ determinista; ninguna prueba abre red, PostgreSQL ni Docker.
 6. **Composición**: reestructurar `build_incident_service` para construir el almacén solo con
    PostgreSQL + clave y elegir el clasificador por clave; conservar el detector de duplicados, el
    repositorio y el reloj.
-7. **Transporte**: añadir los campos a `TriageResponse` e `IncidentCreatedResponse`; mapear la
-   estrategia y los IDs en `lifecycle_contract.to_incident_created_response`; serializar en
-   `app.py`, `cli.py` y `mcp_server.py`; actualizar los docstrings detallados de las dos
-   herramientas MCP; hacer que el triaje de la CLI salga 1 ante `ValidationError`.
-8. **Fronteras**: ampliar `api/ruff.toml` con las prohibiciones de LangGraph, LangChain, pgvector y
-   `langgraph_triage_agent`; comprobar que `inbound/ruff.toml` ya lo prohíbe.
+7. **Transporte**: crear `src/adapters/inbound/triage_contract.py` y usarlo en `app.py`, `cli.py` y
+   `mcp_server.py`; añadir los campos a `IncidentCreatedResponse` y mapearlos en
+   `lifecycle_contract.to_incident_created_response`; poner `extra="forbid"` en `TriageRequest` y
+   rechazar parámetros de consulta en el endpoint de triaje; actualizar los docstrings detallados
+   de las dos herramientas MCP; hacer que el triaje de la CLI salga 1 ante `ValidationError`.
+8. **Fronteras**: ampliar `api/ruff.toml` con las prohibiciones de `langgraph`, `langchain`,
+   `langchain_core`, `langchain_google_genai`, `pgvector` y `langgraph_triage_agent`; añadir
+   `langchain` a `domain/ruff.toml` y `application/ruff.toml`, y `os` a `application/ruff.toml`
+   para que §IV sea verificable; comprobar que `inbound/ruff.toml` ya lo prohíbe.
 9. **Contratos y documentación**: actualizar el JSON schema y `create-api.md` de 003; crear los
    contratos de 006; documentar la estrategia en `quickstart.md`; actualizar `AGENTS.md`,
    `README.md` y `docs/ROADMAP.md`.
 10. **Validación**: `uv run ruff check src/`, `uv run pytest -q`, `uv sync --frozen` y una
-    comprobación de que la suite no lee `GEMINI_API_KEY` del entorno. Sin Docker ni red.
+    comprobación de que la suite no lee `GEMINI_API_KEY` del entorno ni abre PostgreSQL
+    (`GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL` y `DATABASE_URL` neutralizados).
 
 ## Seguimiento de Complejidad
 
 | Desviación | Por qué se necesita | Alternativa más simple rechazada |
 |---|---|---|
-| Agente con clave aunque no haya índice (enmienda 1.3.1 + ADR-011) | FR-025 y el encargo exigen que SQLite/memoria no prohíban el agente; el índice sólo mejora el contexto | Exigir PostgreSQL: contradice FR-025 y deja sin agente a los despliegues locales |
+| Agente con clave aunque no haya índice (enmienda 1.4.0 + ADR-011) | FR-025 y el encargo exigen que SQLite/memoria no prohíban el agente; el índice sólo mejora el contexto | Exigir PostgreSQL: contradice FR-025 y deja sin agente a los despliegues locales |
 | La CLI de triaje sale 1 ante entrada inválida | E-04/FR-014 lo fijan explícitamente y la spec lo repite en Supuestos | Conservar salida 2: incumple el escenario de aceptación del hito |
 | Se actualizan dos pruebas de CLI y una aserción de forma del alta | Los campos son aditivos y la aserción compara el documento completo; ningún campo previo cambia | Duplicar documentos por versión: introduce dos verdades y rompe la paridad |
 | `RuleBasedTriageClassifier` en `outbound/` y no en `domain/` | El encargo lo sitúa junto al agente; importa sólo el dominio y no gana aristas; la regla sigue en `triage_rules.py` | Poner la fachada en el dominio: añade un tipo de adaptador al núcleo sin necesidad |
@@ -368,14 +395,15 @@ determinista; ninguna prueba abre red, PostgreSQL ni Docker.
 
 | Riesgo | Mitigación |
 |---|---|
-| La suite llama a Gemini porque la máquina tiene `GEMINI_API_KEY` | Fixture autouse que retira la clave; las pruebas que la necesitan la fijan dentro del test con `monkeypatch` |
+| La suite llama a Gemini porque la máquina tiene `GEMINI_API_KEY`, o a PostgreSQL por `DATABASE_URL` | Fixture autouse de función que retira `GEMINI_API_KEY`, `GEMINI_MODEL` y `GEMINI_EMBEDDING_MODEL` y fija `DATABASE_URL=sqlite:///:memory:`; las pruebas que simulan la clave la fijan con `monkeypatch` dentro del test |
+| El prompt copia el catálogo o los criterios del dominio y diverge en silencio | El prompt se genera desde `COMPONENT_TEAM`/`team_for_component` y una prueba compara su catálogo con el del dominio |
 | El proveedor tarda y bloquea el canal | `timeout=15`, `max_retries=0`, sin reintentos; el respaldo responde dentro de SC-007 |
 | El embedding del índice se cuelga antes de llegar al LLM | La recuperación se acota a 4 s con un hilo demonio; al agotarse, lista vacía y se continúa. 4 s + 15 s = 19 s |
-| El modelo impone un componente o equipo fuera del catálogo | Validación explícita contra `SEVERITY_INDEX`, `COMPONENT_TEAM` y `team_for_component`; cualquier desajuste activa el respaldo |
+| El modelo impone un componente o equipo fuera del catálogo | Validación explícita contra `get_args(SeverityLevel)`, `COMPONENT_TEAM` y `team_for_component`; cualquier desajuste activa el respaldo |
 | Un fallo del índice degrada el triaje | La recuperación se captura, se registra y se continúa con lista vacía y estrategia agéntica |
 | Identificadores repetidos, más de tres o el propio incidente | Deduplicación, recorte y exclusión en el adaptador; prueba con un almacén que devuelve duplicados |
 | Degradación silenciosa | `strategy` es obligatoria en ambos documentos; prueba de que el respaldo se declara aunque coincida con la vía agéntica |
-| Deriva entre REST, CLI y MCP | Mismo caso de uso y misma forma de resultado; prueba de paridad que compara los tres documentos |
+| Deriva entre REST, CLI y MCP | Contrato único `inbound/triage_contract.py` con `to_triage_response`; prueba de paridad que compara los tres documentos |
 | El agente decide duplicados o escribe el índice | El puerto sólo devuelve `TriageResult`; el agente no recibe repositorio ni clave de grupo y sólo llama a `search_similar` |
 | La clasificación agéntica cambia qué candidatos entran en la regla de duplicados | La regla de H003/H005 no se toca; el respaldo determinista y el catálogo acotan la variación y el aviso sigue siendo informativo, sin fusionar ni reasignar |
 | Ruptura de las pruebas de contrato de 003 por los campos nuevos | Actualización mínima de la aserción de forma y del schema; ninguna prueba de semántica cambia |
@@ -403,8 +431,13 @@ determinista; ninguna prueba abre red, PostgreSQL ni Docker.
   perezoso; construir el servicio no abre conexiones ni ejecuta DDL.
 - El documento de triaje publica `strategy` y `similar_incident_ids` en los tres canales y el de
   alta publica `triage_strategy` y `similar_incident_ids`, sin persistirlos ni añadir columnas.
+- Los tres canales usan `inbound/triage_contract.py`; ninguna respuesta publicada contiene
+  `"heuristic"` y el transporte rechaza ese literal (SC-010).
+- El triaje rechaza cuerpo con campos desconocidos y parámetros de consulta fuera del contrato con
+  `422 TRIAGE_SOLICITUD_INVALIDA`.
 - `contracts/incident-created.schema.json` de 003 valida el documento enriquecido y
   `specs/002-active-incidents-summary/contracts/summary.schema.json` permanece intacto con
   justificación registrada.
-- Constitución 1.3.1 y ADR-011 enmendados en el mismo PR; `AGENTS.md`, `README.md` y
-  `docs/ROADMAP.md` actualizados; la excepción mínima a FR-017/SC-006 queda registrada en el PR.
+- Constitución 1.4.0 y ADR-011 enmendados en este mismo cambio; `AGENTS.md`, `README.md` y
+  `docs/ROADMAP.md` actualizados; las excepciones de FR-017/SC-006 declaradas en la especificación y
+  en el contrato de la consola.

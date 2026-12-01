@@ -9,9 +9,12 @@ aditivos y obligatorios, calculados por el triaje que clasifica el alta y **nunc
 
 ## Campos añadidos
 
+Ambos son **sólo de respuesta**: `CreateIncidentRequest` conserva `extra="forbid"`, así que
+enviarlos en el cuerpo produce `422 CREATE_SOLICITUD_INVALIDA`.
+
 | Campo | Tipo JSON | Obligatorio | Regla |
 |---|---|---:|---|
-| `triage_strategy` | string | Sí | Mismos literales y semántica que `strategy` del triaje: `"langgraph_agent"`, `"heuristic_fallback"` o el valor heredado `"heuristic"` |
+| `triage_strategy` | string | Sí | Mismos literales y semántica que `strategy` del triaje: `"langgraph_agent"` o `"heuristic_fallback"` |
 | `similar_incident_ids` | array de string | Sí | Mismo contrato: máximo 3, sin repetir, orden de similitud descendente y sin el propio incidente; puede ser `[]` |
 
 Los once campos vigentes (`incident_id`, `title`, `component`, `severity`, `recommended_team`,

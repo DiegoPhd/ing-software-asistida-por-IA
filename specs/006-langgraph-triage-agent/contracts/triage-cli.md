@@ -44,9 +44,10 @@ ocho campos. `stderr` contiene diagnósticos o el `problem+json` de error.
 | `2` | Error de fuente o de argumentos del adaptador (`TRIAGE_FUENTE_TEXTO_INVALIDA`, `TRIAGE_ARCHIVO_INVALIDO`, `TRIAGE_ID_CONFLICTO`) o configuración inválida | `problem+json` en `stderr`, sin documento |
 
 **Nota de contrato**: E-04/FR-014 fijan la salida `1` para el triaje con entrada inválida de
-aplicación (por ejemplo, `incident_id` vacío). Los errores propios del adaptador de consola
-conservan la salida `2` de H001. Los códigos estables (`TRIAGE_ID_VACIO`, `TRIAGE_TEXTO_VACIO`,
-etc.) no cambian; esta es la única excepción registrada a la frase «sin modificarse» de FR-017.
+aplicación (por ejemplo, `incident_id` vacío o `--incident-id` omitido). Los errores propios del
+adaptador de consola conservan la salida `2` de H001. Los códigos estables (`TRIAGE_ID_VACIO`,
+`TRIAGE_TEXTO_VACIO`, etc.) no cambian; es una de las dos excepciones declaradas en FR-017/SC-006,
+no una excepción registrada sólo en el PR.
 
 La degradación del proveedor no cambia el código de salida: sigue siendo `0` y sólo cambia el valor
 de `strategy`.
@@ -71,9 +72,12 @@ Desde `stdin`:
 Entrada inválida:
 
 ```powershell
-uv run python -m src.adapters.inbound.cli triage --raw-text "   "
-# salida 1; stderr con TRIAGE_ID_VACIO; stdout vacío
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-6005 --raw-text "   "
+# salida 1; stderr con TRIAGE_TEXTO_VACIO; stdout vacío
 ```
+
+Sin `--incident-id`, la consola trata el identificador como vacío: salida `1` y
+`TRIAGE_ID_VACIO` en `stderr`.
 
 ## Reglas de paridad
 

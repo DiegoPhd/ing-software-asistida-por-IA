@@ -58,10 +58,11 @@ uv run python -m src.adapters.inbound.cli triage `
 Comprobación de entrada inválida (E-04):
 
 ```powershell
-uv run python -m src.adapters.inbound.cli triage --raw-text "   "
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-6005 --raw-text "   "
 ```
 
 **Esperado**: salida `1`, sin documento en `stdout` y `problem+json` en `stderr` con
+`TRIAGE_TEXTO_VACIO`. Sin `--incident-id` la consola trata el identificador como vacío: salida `1` y
 `TRIAGE_ID_VACIO`. Los errores de fuente (`--raw-text` y `--file` a la vez, archivo ilegible) siguen
 saliendo `2`.
 
@@ -80,8 +81,9 @@ curl -s -X POST http://127.0.0.1:8000/api/v1/incidents/triage `
 ```
 
 **Esperado**: `200` con el documento de [contracts/triage.schema.json](./contracts/triage.schema.json):
-los ocho campos, `strategy` obligatoria y `similar_incident_ids` como lista (posiblemente vacía).
-Sin clave, `strategy` es `"heuristic_fallback"`; el estado de éxito no cambia.
+los ocho campos, `strategy` obligatoria (`langgraph_agent` o `heuristic_fallback`) y
+`similar_incident_ids` como lista (posiblemente vacía). Sin clave, `strategy` es
+`"heuristic_fallback"`; el estado de éxito no cambia.
 
 Entrada inválida:
 
@@ -193,4 +195,4 @@ uv run pytest -q
 - [ ] Sin clave, toda operación de triaje responde con `heuristic_fallback`; con clave y salida
       inválida, también.
 - [ ] El triaje y la recuperación no escriben en `incidents` ni en `incident_embeddings`.
-- [ ] Constitución 1.3.1 y ADR-011 enmendados en el mismo PR.
+- [ ] Constitución 1.4.0 y ADR-011 enmendados en este mismo cambio (ya aplicado).
