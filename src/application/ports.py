@@ -2,13 +2,20 @@
 
 `IncidentRepositoryPort` conserva la firma de H002 y precisa la semántica de
 escritura; `ClockPort` incorpora el reloj como puerto secundario cuando el caso
-de uso debe resolver el instante actual (H003).
+de uso debe resolver el instante actual (H003). `IncidentSemanticSearchPort` y
+`DuplicateDetectorPort` añaden la recuperación semántica y el veredicto de
+duplicados sin acoplar la aplicación a pgvector ni a un proveedor de LLM.
 """
 
 from datetime import datetime
 from typing import Optional, Protocol, Sequence, runtime_checkable
 
-from src.domain.models import Incident
+from src.domain.models import (
+    DuplicateDetectionResult,
+    Incident,
+    IncidentStatus,
+    SimilarIncidentMatch,
+)
 
 
 @runtime_checkable
@@ -49,4 +56,60 @@ class ClockPort(Protocol):
 
     def now(self) -> datetime:
         """Devuelve el instante actual como fecha naive local."""
+        ...
+
+
+@runtime_checkable
+class IncidentSemanticSearchPort(Protocol):
+    """Índice semántico de incidentes: indexación y recuperación por similitud."""
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: IncidentStatus,
+    ) -> None:
+        """Indexa o reindexa un incidente en el almacén vectorial.
+
+        La operación es idempotente por `incident_id`: volver a indexar el
+        mismo incidente actualiza sus datos y su vector, nunca duplica filas.
+        """
+        ...
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: Optional[str] = None,
+        min_similarity: float = 0.45,
+    ) -> list[SimilarIncidentMatch]:
+        """Devuelve los incidentes más similares ordenados por similitud coseno.
+
+        `only_open` restringe a los estados abiertos del índice; `limit` acota
+        el resultado y `min_similarity` descarta coincidencias por debajo del
+        umbral. `exclude_incident_id` permite omitir el propio incidente.
+        """
+        ...
+
+
+@runtime_checkable
+class DuplicateDetectorPort(Protocol):
+    """Detector de duplicados abiertos sobre el índice semántico."""
+
+    def detect_open_duplicates(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        duplicate_group_key: str,
+    ) -> DuplicateDetectionResult:
+        """Evalúa si el incidente entrante duplica a otro incidente abierto.
+
+        El resultado es informativo: nunca modifica, fusiona ni reasigna el
+        incidente previo. La estrategia y la justificación quedan auditadas en
+        el propio resultado.
+        """
         ...
