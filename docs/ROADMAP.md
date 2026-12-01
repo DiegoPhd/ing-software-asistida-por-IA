@@ -98,6 +98,19 @@ similitud léxica y operar los mismos casos de uso desde un cliente LLM.
   equivalentes y ambas señales no se reconcilian; el canal MCP no tiene ADR propio y ADR-010 solo lo
   trata como consumidor del índice.
 
+## H006 — Triaje agéntico con respaldo determinista
+
+Clasificar severidad, componente, equipo y clave de correlación con un agente inteligente que use el
+historial de incidentes parecidos como referencia, conservando el motor determinista como respaldo
+automático en REST, CLI y MCP.
+
+- **Valor**: el sistema entiende reportes parafraseados y sigue respondiendo aunque falle el
+  proveedor de IA.
+- **Listo cuando**: un reporte parafraseado se clasifica correctamente por el agente, el historial
+  enriquece la respuesta y, sin credenciales o ante un fallo del LLM, la misma operación responde
+  con `strategy="heuristic_fallback"` en los tres canales.
+- **Estado**: pendiente de entrega; el hito aún no se ha cerrado.
+
 ---
 
 ## Criterios del roadmap
