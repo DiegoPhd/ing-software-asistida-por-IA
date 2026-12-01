@@ -30,7 +30,7 @@ la Práctica Guiada.
 gratuitas de Gemini?
 4. **Orden Causal (`ADR-005` $\rightarrow$ Constitución $\rightarrow$ Spec Kit)**:
 Resume qué ambigüedades resolvió `/speckit.clarify` y qué validó `/speckit.analyze`
-antes de implementar `005-langgraph-triage-agent`.
+antes de implementar `006-langgraph-triage-agent`.
 ---
 ## 3. Evidencia de Verificación
 ### 3.1 Análisis Estático (`uv run ruff check src/`) y Suite de Pruebas (`uv run pytest
