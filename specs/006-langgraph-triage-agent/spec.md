@@ -8,6 +8,19 @@
 
 **Entrada**: Descripción del usuario: "Requerimiento de negocio del Hito 006: cuando llegue un reporte de incidente (para triaje directo o para registro completo), el sistema debe entender el problema real incluso si no usa palabras clave literales, consultar incidentes pasados parecidos como referencia de contexto y nunca dejar de responder aunque falle el servicio de IA." Las restricciones y reglas exactas del requerimiento se recogen en la sección de Requisitos Funcionales.
 
+## Clarifications
+
+### Session 2026-12-01
+
+- Q: ¿Qué valor tiene `strategy` en el camino determinista y qué informa la clasificación por reglas cuando actúa como respaldo? → A: El valor por defecto de `strategy` en el camino determinista es `"heuristic"`, para conservar compatibilidad; `RuleBasedTriageClassifier` usado como respaldo devuelve `"heuristic_fallback"`, nunca `"heuristic"`.
+- Q: ¿Se inyecta el agente cuando el almacenamiento es SQLite o memoria y existe `GEMINI_API_KEY`? → A: Sí, el agente se inyecta igual; al no existir almacén semántico se omite la recuperación, `similar_incident_ids` queda vacío y el LLM clasifica con el texto. No tener PostgreSQL no prohíbe el agente.
+- Q: ¿Cómo se ordenan y deduplican los identificadores de `similar_incident_ids`? → A: Máximo 3, sin identificadores repetidos, en el orden de similitud descendente que devuelve el puerto, excluyendo el propio `incident_id` cuando ya exista.
+- Q: ¿Cómo se garantiza la coherencia entre severidad, componente y equipo propuestos por el agente? → A: El agente devuelve un componente del catálogo cerrado y el equipo se deriva con `team_for_component`; si el LLM devuelve un literal fuera de `SeverityLevel`, `Team` o el catálogo de componentes, se descarta su salida y se aplica el fallback determinista.
+- Q: ¿El agente de triaje calcula o inventa `duplicate_group_key`? → A: No; sigue siendo responsabilidad del dominio y del detector de duplicados. En el triaje stateless permanece `None`.
+- Q: ¿Qué nombres y tipos tienen los campos nuevos en los contratos? → A: En triaje el campo es `strategy` y en el alta `triage_strategy`; `similar_incident_ids` es tupla en dominio y lista en JSON. La estrategia no se persiste y no se añaden columnas.
+- Q: ¿Qué tiempo de espera y qué política de reintentos se fijan para el proveedor? → A: 15 segundos y `max_retries=0`, con diagnóstico por `stderr`; un tiempo agotado nunca rompe la operación.
+- Q: ¿Cuándo se invoca el agente respecto de la validación de entradas? → A: La validación existente no cambia; el agente sólo se invoca después de validar `incident_id` y `raw_text`.
+
 ## Escenarios de Usuario y Pruebas *(obligatorio)*
 
 ### Historia de Usuario 1 - Entender un reporte descrito con otras palabras (Prioridad: P1)
@@ -77,6 +90,7 @@ Como ingeniero que opera por HTTP, por consola o desde un asistente conectado, n
 
 - **Historial vacío**: no hay incidentes parecidos; la respuesta incluye la lista de identificadores vacía y la clasificación sigue siendo la de la vía agéntica, no la de respaldo.
 - **Historial no disponible**: la consulta del historial falla o el índice no existe; el triaje continúa con el texto del reporte, deja la lista vacía y no degrada la estrategia por ese motivo.
+- **Sin almacén semántico pero con credencial**: con memoria o SQLite y `GEMINI_API_KEY` presente, el agente se invoca igual, la recuperación se omite, `similar_incident_ids` queda vacío y el LLM clasifica con el texto; la estrategia es la de la vía agéntica.
 - **Más de tres parecidos**: se conservan únicamente los tres de mayor similitud.
 - **Identificadores repetidos**: la lista no repite identificadores aunque la recuperación los entregue duplicados.
 - **El propio incidente entre los parecidos**: un identificador igual al del reporte se excluye de la lista de referencias.
@@ -172,12 +186,12 @@ Los escenarios usan el lenguaje del negocio y del contrato publicado. Cada uno s
 ### Requisitos Funcionales
 
 - **FR-001**: El resultado del triaje DEBE incorporar dos campos nuevos: `strategy` y `similar_incident_ids`. Los campos vigentes `incident_id`, `severity`, `component`, `recommended_team`, `rationale` y `duplicate_group_key` DEBEN conservar su nombre, su tipo y su significado.
-- **FR-002**: `strategy` DEBE declarar el camino que produjo la clasificación. Los valores publicados son `"langgraph_agent"`, cuando clasifica la vía agéntica, y `"heuristic_fallback"`, cuando la vía agéntica no pudo usarse y clasificó el respaldo determinista. `"heuristic"` es el valor heredado por defecto del campo para resultados deterministas producidos fuera de la vía agéntica; NUNCA DEBE usarse para ocultar una degradación de la vía agéntica.
+- **FR-002**: `strategy` DEBE declarar el camino que produjo la clasificación. Los valores publicados son `"langgraph_agent"`, cuando clasifica la vía agéntica, y `"heuristic_fallback"`, cuando la vía agéntica no pudo usarse y clasificó el respaldo determinista. `"heuristic"` es el valor por defecto del campo en el camino determinista, para conservar compatibilidad con resultados producidos fuera de la vía agéntica; NUNCA DEBE usarse para ocultar una degradación de la vía agéntica.
 - **FR-003**: `similar_incident_ids` DEBE contener los identificadores de los incidentes recuperados como contexto, con un máximo de tres, sin repetidos, ordenados de mayor a menor similitud y excluyendo el identificador del propio reporte cuando ya exista. Una lista vacía es un valor válido.
 - **FR-004**: Antes de clasificar, el sistema DEBE consultar el historial de incidentes registrados, tanto abiertos como resueltos, con `only_open=False`, `limit=3` y `min_similarity=0.45`. La consulta forma parte del flujo de razonamiento del agente y no requiere que el reporte esté registrado.
 - **FR-005**: Si la consulta del historial devuelve un resultado vacío o falla porque el índice no existe o no está disponible, el triaje DEBE continuar con el texto del reporte, informar `similar_incident_ids` vacío y mantener la estrategia de la vía agéntica. Este fallo no activa por sí mismo el respaldo determinista ni se propaga como error del canal.
 - **FR-006**: El contexto histórico DEBE limitarse a incidentes registrados. No DEBE recuperarse ningún otro material —playbooks, runbooks, manuales o bases de conocimiento— ni usarse como fuente de clasificación.
-- **FR-007**: La vía agéntica DEBE clasificar el reporte por su impacto real, incluyendo descripciones parafraseadas que no usen las palabras literales del catálogo, y DEBE devolver una severidad, un componente del catálogo cerrado y un equipo coherente con ese componente.
+- **FR-007**: La vía agéntica DEBE clasificar el reporte por su impacto real, incluyendo descripciones parafraseadas que no usen las palabras literales del catálogo, y DEBE devolver una severidad del catálogo cerrado, un componente del catálogo cerrado y un equipo derivado de ese componente con el catálogo canónico; el proveedor no puede imponer un equipo incoherente.
 - **FR-008**: El sistema DEBE aplicar automáticamente el respaldo determinista basado en la clasificación por impacto vigente cuando falte `GEMINI_API_KEY`, cuando el proveedor devuelva un error o agote el tiempo, o cuando el grafo produzca un resultado fuera de los literales válidos de severidad, componente o equipo, o una respuesta incompleta. En ese caso `strategy` DEBE ser `"heuristic_fallback"` y el resultado DEBE ser una clasificación válida; el fallo NUNCA DEBE propagarse como error visible del canal.
 - **FR-009**: El respaldo DEBE ser determinista y reproducible: para el mismo reporte, el mismo historial y el mismo instante de referencia, DEBE producir la misma clasificación que la regla de impacto vigente del dominio.
 - **FR-010**: La degradación NUNCA DEBE ser silenciosa. Toda respuesta de triaje DEBE declarar la estrategia aplicada, incluso cuando el respaldo produzca el mismo resultado que habría producido la vía agéntica.
@@ -191,10 +205,11 @@ Los escenarios usan el lenguaje del negocio y del contrato publicado. Cada uno s
 - **FR-018**: En el alta el campo de estrategia se llama `triage_strategy`; en el triaje se llama `strategy`. Ambos DEBEN contener los mismos literales y la misma semántica para el mismo camino de clasificación.
 - **FR-019**: La estrategia y los identificadores de contexto NO DEBEN persistirse como datos del incidente ni exigir cambios en el esquema de almacenamiento; son parte de la respuesta observable de la operación.
 - **FR-020**: Los tres canales DEBEN rechazar campos, parámetros u opciones fuera de su contrato, en lugar de ignorarlos en silencio, y DEBEN informar qué campo falló con un mensaje comprensible.
-- **FR-021**: Los diagnósticos del triaje agéntico —incluidos los fallos del proveedor y las degradaciones— DEBEN registrarse en el canal de diagnóstico, nunca mezclados con la respuesta de negocio; en MCP el canal de protocolo DEBE permanecer limpio.
+- **FR-021**: Los diagnósticos del triaje agéntico —incluidos los fallos del proveedor y las degradaciones— DEBEN registrarse en el canal de diagnóstico, nunca mezclados con la respuesta de negocio; el diagnóstico se emite por `stderr` y en MCP el canal de protocolo DEBE permanecer limpio.
 - **FR-022**: La ausencia de `GEMINI_API_KEY` DEBE ser un estado válido y no un error de arranque ni de configuración del servidor.
 - **FR-023**: La consulta de contexto y la clasificación DEBEN respetar el catálogo cerrado de componentes y equipos del dominio; un componente o equipo fuera del catálogo en la propuesta del agente DEBE descartarse y activar el respaldo.
-- **FR-024**: El tiempo de espera del proveedor DEBE estar acotado por configuración y DEBE existir una política de reintentos acotada; agotados ambos, la operación responde con el respaldo dentro del objetivo de tiempo de SC-007.
+- **FR-024**: El tiempo de espera del proveedor DEBE ser de 15 segundos y la política de reintentos DEBE ser `max_retries=0`, es decir, un único intento; agotado el tiempo, la operación responde con el respaldo dentro del objetivo de tiempo de SC-007 y un tiempo agotado NUNCA DEBE romper la operación.
+- **FR-025**: El agente DEBE inyectarse siempre que exista `GEMINI_API_KEY`, con independencia del motor de almacenamiento —memoria, SQLite o PostgreSQL—; la ausencia de almacén semántico sólo omite la recuperación de contexto y no prohíbe el uso del agente ni degrada la estrategia.
 
 ### Interfaces de los Canales
 
@@ -205,7 +220,7 @@ Los escenarios usan el lenguaje del negocio y del contrato publicado. Cada uno s
 
 - El documento de triaje contiene `incident_id`, `severity`, `component`, `recommended_team`, `rationale`, `duplicate_group_key`, `strategy` y `similar_incident_ids`.
 - El documento de alta contiene todos los campos vigentes del incidente registrado y el aviso de duplicados, más `triage_strategy` y `similar_incident_ids`.
-- `similar_incident_ids` es una lista en el documento JSON, vacía cuando no hay referencias.
+- `similar_incident_ids` es una tupla en el dominio y una lista en el documento JSON, vacía cuando no hay referencias.
 - Una entrada vacía o con sólo espacios responde `422` en HTTP, con código de salida `1` en la consola y con un error controlado en MCP (FR-014).
 - La degradación del proveedor no cambia el estado de éxito de la operación: `200` en HTTP, código de salida `0` en la consola y resultado válido en MCP; sólo cambia el valor de `strategy`.
 
@@ -213,7 +228,7 @@ Los escenarios usan el lenguaje del negocio y del contrato publicado. Cada uno s
 
 - **Reporte de incidente**: identificador y texto original que describen un problema operativo; es la entrada del triaje directo y del alta.
 - **Resultado de triaje enriquecido**: severidad, componente, equipo recomendado, justificación, clave de grupo de duplicados, estrategia aplicada e identificadores de contexto; es la unidad que consumen los tres canales.
-- **Estrategia de clasificación**: declaración del camino que produjo el resultado —vía agéntica, respaldo determinista o valor heredado por defecto—; permite auditar una degradación.
+- **Estrategia de clasificación**: declaración del camino que produjo el resultado —`"langgraph_agent"`, `"heuristic_fallback"` o el valor por defecto `"heuristic"` del camino determinista—; permite auditar una degradación.
 - **Contexto histórico**: hasta tres incidentes registrados, abiertos o resueltos, recuperados por parecido con el reporte y usados sólo como referencia.
 - **Respaldo determinista**: clasificación por impacto vigente del dominio, usada cuando la vía agéntica no está disponible o su propuesta no supera la validación del catálogo.
 - **Catálogo cerrado**: conjunto canónico de severidades, componentes y equipos; ninguna propuesta fuera de él es aceptable.
@@ -229,23 +244,23 @@ Los escenarios usan el lenguaje del negocio y del contrato publicado. Cada uno s
 - **SC-004**: El 100 % de las respuestas de los tres canales, para el mismo reporte y el mismo historial, coincide en severidad, componente, equipo, estrategia e identificadores de contexto, y el 0 % presenta discrepancias de valores.
 - **SC-005**: El 100 % de las entradas vacías o con sólo espacios se rechaza antes de invocar al agente y antes de escribir en el almacenamiento; el 0 % de esos casos produce clasificación o persistencia.
 - **SC-006**: Las suites de pruebas vigentes de Semana 1, Semana 2 y Práctica Guiada de Semana 3 pasan sin modificarse y el 0 % de los campos, rutas, comandos, herramientas o códigos de error anteriores se renombra o desaparece.
-- **SC-007**: El 100 % de las solicitudes de triaje responde en menos de 20 segundos incluso cuando el proveedor no responde, y una consulta de contexto vacía o fallida no impide la clasificación.
+- **SC-007**: El 100 % de las solicitudes de triaje responde en menos de 20 segundos incluso cuando el proveedor no responde, con un tiempo de espera máximo del proveedor de 15 segundos y sin reintentos, y una consulta de contexto vacía o fallida no impide la clasificación.
 - **SC-008**: El 0 % de las operaciones de triaje modifica, fusiona o elimina incidentes, y el 0 % de las recuperaciones de contexto altera `duplicate_group_key` o `is_duplicate`.
 - **SC-009**: Con al menos 10.000 incidentes registrados, el contexto recuperado nunca supera las tres referencias y la clasificación conserva la misma exactitud que con un historial pequeño.
 
 ## Supuestos
 
-- El valor `"heuristic"` se conserva como valor heredado por defecto del campo de estrategia para resultados deterministas producidos fuera de la vía agéntica; las operaciones publicadas de triaje informan `"langgraph_agent"` o `"heuristic_fallback"`. Un resultado de respaldo nunca se etiqueta como `"heuristic"`.
+- El valor `"heuristic"` es el valor por defecto de `strategy` en el camino determinista y se conserva para compatibilidad con resultados producidos fuera de la vía agéntica; las operaciones publicadas de triaje informan `"langgraph_agent"` o `"heuristic_fallback"`. La clasificación por reglas usada como respaldo informa `"heuristic_fallback"`, nunca `"heuristic"`.
 - La ausencia de credencial del proveedor se trata como degradación del triaje —y por tanto produce `"heuristic_fallback"`—, no como error de configuración ni de arranque.
-- La vía agéntica puede operar sin índice histórico: en ese caso la recuperación se omite, `similar_incident_ids` queda vacío y la clasificación se hace con el texto del reporte. La falta de índice no prohíbe el uso del agente ni degrada la estrategia.
+- La vía agéntica puede operar sin índice histórico: en ese caso la recuperación se omite, `similar_incident_ids` queda vacío y la clasificación se hace con el texto del reporte. La falta de índice no prohíbe el uso del agente ni degrada la estrategia. Con memoria o SQLite y `GEMINI_API_KEY` presente el agente se inyecta igual y sólo se omite la recuperación; no se exige PostgreSQL para usar el agente.
 - La recuperación histórica no se filtra por componente: el parecido se mide sobre el texto y las referencias pueden pertenecer a cualquier componente; la clasificación final sigue siendo responsabilidad del agente y del catálogo cerrado.
 - El equipo se deriva siempre del componente mediante el catálogo canónico; el proveedor no puede imponer un equipo incoherente.
 - `duplicate_group_key` sigue siendo responsabilidad del dominio y del detector de duplicados vigente. En el triaje directo, que no registra el incidente, permanece nulo.
 - El alta publica también `similar_incident_ids` además de `triage_strategy`, porque el requerimiento exige que las herramientas MCP de triaje y de alta expongan los campos nuevos.
 - La estrategia y los identificadores de contexto no se persisten ni requieren columnas nuevas; se recalculan en cada operación.
-- El tiempo de espera y la política de reintentos del proveedor se fijan en la planificación técnica dentro de un límite acotado; agotados, la operación responde con el respaldo.
+- El tiempo de espera del proveedor es de 15 segundos y la política de reintentos es `max_retries=0` (un único intento), fijados en esta aclaración; agotado el tiempo, la operación responde con el respaldo y un tiempo agotado nunca rompe la operación. Los diagnósticos se emiten por `stderr`.
 - La paridad entre canales se verifica con las mismas entradas, el mismo estado y un proveedor determinista en las pruebas; las pruebas de la capacidad son totalmente offline y no invocan red, proveedor real ni base de datos real.
-- La validación de entradas vigente se conserva en su causa y en sus códigos estables; el código de salida `1` de la consola en el triaje con entrada vacía es el fijado por este hito, sin emitir documento parcial.
+- La validación de entradas vigente se conserva en su causa y en sus códigos estables, sin cambios; el agente sólo se invoca después de validar `incident_id` y `raw_text`. El código de salida `1` de la consola en el triaje con entrada vacía es el fijado por este hito, sin emitir documento parcial.
 - La política de redacción y retención de los datos enviados al proveedor sigue siendo deuda documentada y no forma parte de este hito; operar con datos reales exige un ADR previo.
 
 ### Dependencias
