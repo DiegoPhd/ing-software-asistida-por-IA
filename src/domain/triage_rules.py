@@ -33,7 +33,16 @@ DUPLICATE_WINDOW_DAYS: Mapping[SeverityLevel, int] = MappingProxyType(
 
 @dataclass(frozen=True)
 class TriageResult:
-    """Resultado determinista del triaje de un reporte de incidente."""
+    """Resultado determinista del triaje de un reporte de incidente.
+
+    Los seis campos vigentes conservan nombre, tipo y significado. `strategy`
+    declara el camino que produjo la clasificación y `similar_incident_ids`
+    transporta las referencias históricas de sólo lectura; ambos van al final
+    para no romper los constructores posicionales anteriores. El valor por
+    defecto `"heuristic"` es herencia del `dataclass` y **no** se publica: el
+    contrato de transporte sólo admite `"langgraph_agent"` o
+    `"heuristic_fallback"`.
+    """
 
     incident_id: str
     severity: SeverityLevel
@@ -41,6 +50,8 @@ class TriageResult:
     recommended_team: Team
     rationale: str
     duplicate_group_key: Optional[str] = None
+    strategy: str = "heuristic"
+    similar_incident_ids: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -16,6 +16,7 @@ __all__ = [
     "ActiveIncidentDetail",
     "ActiveIncidentsSummary",
     "DomainError",
+    "DuplicateDetectionResult",
     "Incident",
     "IncidentStatus",
     "InvalidIncidentError",
@@ -26,13 +27,19 @@ __all__ = [
     "SLAEvaluationDetail",
     "SLARule",
     "SeverityLevel",
+    "SimilarIncidentMatch",
     "TERMINAL_STATUSES",
     "Team",
     "TemporalInconsistencyError",
     "derivar_titulo",
 ]
 
-IncidentStatus = Literal["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]
+# `ESCALATION_REQUIRED` es un estado externo del índice semántico: no forma
+# parte de `ACTIVE_STATUSES` ni de `TERMINAL_STATUSES`, así que los incidentes
+# persistidos de H003 conservan su catálogo y su semántica de SLA.
+IncidentStatus = Literal[
+    "OPEN", "IN_PROGRESS", "ESCALATION_REQUIRED", "RESOLVED", "CLOSED"
+]
 
 SLAComputationWindow = Literal["24x7", "BUSINESS_HOURS"]
 
@@ -122,6 +129,29 @@ class ActiveIncidentsSummary:
     total_active: int
     breached_count: int
     incidents: Tuple[ActiveIncidentDetail, ...]
+
+
+@dataclass(frozen=True)
+class SimilarIncidentMatch:
+    """Incidente recuperado por similitud semántica desde el índice vectorial."""
+
+    incident_id: str
+    title: str
+    component: str
+    status: IncidentStatus
+    similarity_score: float
+    snippet: str
+
+
+@dataclass(frozen=True)
+class DuplicateDetectionResult:
+    """Veredicto auditable de un detector de duplicados abiertos."""
+
+    is_duplicate: bool
+    duplicate_of: Tuple[str, ...]
+    strategy: str
+    rationale: str
+    candidate_ids: Tuple[str, ...]
 
 
 def derivar_titulo(raw_text: str) -> str:

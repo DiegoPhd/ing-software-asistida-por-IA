@@ -11,6 +11,7 @@ from typing import Any, List, Optional
 
 from pydantic import BaseModel, ConfigDict
 
+from src.adapters.inbound.triage_contract import TriageStrategy
 from src.application.services import IncidentCreationResult
 from src.domain.models import SLAEvaluationDetail
 
@@ -29,7 +30,12 @@ class CreateIncidentRequest(BaseModel):
 
 
 class IncidentCreatedResponse(BaseModel):
-    """Documento canónico de `contracts/incident-created.schema.json`."""
+    """Documento canónico de `contracts/incident-created.schema.json`.
+
+    Los dos campos finales son aditivos y obligatorios: informan la estrategia
+    del triaje que clasificó el alta y el contexto histórico consultado, y no se
+    persisten ni pertenecen a `Incident` (FR-011/FR-019).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -44,6 +50,8 @@ class IncidentCreatedResponse(BaseModel):
     duplicate_group_key: Optional[str]
     is_duplicate: bool
     duplicate_of: List[str]
+    triage_strategy: TriageStrategy
+    similar_incident_ids: List[str]
 
 
 class SLAEvaluationResponse(BaseModel):
@@ -82,6 +90,8 @@ def to_incident_created_response(
         duplicate_group_key=incident.duplicate_group_key,
         is_duplicate=result.duplicate.is_duplicate,
         duplicate_of=list(result.duplicate.duplicate_of),
+        triage_strategy=result.triage_strategy,
+        similar_incident_ids=list(result.similar_incident_ids),
     )
 
 

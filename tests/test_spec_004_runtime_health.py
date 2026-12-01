@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from src.adapters.inbound.api.app import create_app
 from src.adapters.inbound.cli import app as cli_app
+from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifier
 from src.application.services import IncidentService
 from src.domain.models import Incident
 
@@ -251,7 +252,9 @@ def test_el_motor_caido_no_cambia_el_error_generico_de_negocio(
     respondiendo igual; resumen, alta y SLA conservan su error interno genérico
     sin códigos nuevos ni detalles del motor.
     """
-    servicio = IncidentService(_RepositorioCaido())
+    servicio = IncidentService(
+        _RepositorioCaido(), triage_classifier=RuleBasedTriageClassifier()
+    )
     cliente = TestClient(create_app(servicio), raise_server_exceptions=False)
     _cli_con_servicio(monkeypatch, servicio)
 
@@ -352,15 +355,17 @@ def test_el_dockerignore_excluye_secretos_y_artefactos() -> None:
 
 
 def test_el_compose_define_db_y_api_con_arranque_ordenado() -> None:
-    """FR-014: base sana antes que la API, volumen nombrado y sin publicar la base."""
+    """FR-014: base sana antes que la API, volumen nombrado y puerto compartido."""
     compose = _leer("docker-compose.yml")
 
-    assert "postgres:16-alpine" in compose
+    # La imagen incorpora pgvector para el índice semántico (ADR-010) y la base
+    # se publica para que el MCP local use el mismo PostgreSQL que la API.
+    assert "pgvector/pgvector:pg16" in compose
     assert "pg_isready" in compose
     assert "condition: service_healthy" in compose
     assert "incidentops_pgdata" in compose
     assert "PGDATA" in compose
-    assert "5432:5432" not in compose
+    assert "5432:5432" in compose
     assert "api" in compose and "db" in compose
     assert "/health" in compose
     assert "urllib.request" in compose

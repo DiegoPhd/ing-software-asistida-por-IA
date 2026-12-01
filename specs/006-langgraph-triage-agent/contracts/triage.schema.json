@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://incidentops.local/contracts/h006/triage.schema.json",
+  "title": "Resultado de triaje enriquecido",
+  "description": "Documento canónico compartido por POST /api/v1/incidents/triage, el comando triage y la herramienta MCP triage_incident. La operación es de sólo lectura.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "incident_id",
+    "severity",
+    "component",
+    "recommended_team",
+    "rationale",
+    "duplicate_group_key",
+    "strategy",
+    "similar_incident_ids"
+  ],
+  "properties": {
+    "incident_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "Identificador del reporte; recortado y no vacío."
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["P0", "P1", "P2", "P3"],
+      "description": "Severidad del catálogo cerrado, decidida por impacto real."
+    },
+    "component": {
+      "type": "string",
+      "enum": [
+        "payments-gateway",
+        "auth-identity",
+        "database-cluster",
+        "infra-certificates",
+        "security-audit",
+        "reporting-api"
+      ],
+      "description": "Componente del catálogo cerrado."
+    },
+    "recommended_team": {
+      "type": "string",
+      "enum": ["Backend-Core", "Security-IAM", "Data-DBA", "Platform-SRE", "otros"],
+      "description": "Equipo derivado del componente con team_for_component; nunca lo impone el proveedor."
+    },
+    "rationale": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Justificación legible en español; no es un campo contractual para parsear."
+    },
+    "duplicate_group_key": {
+      "type": ["string", "null"],
+      "description": "Siempre null en el triaje directo: el triaje no registra el incidente ni decide duplicados."
+    },
+    "strategy": {
+      "type": "string",
+      "enum": ["langgraph_agent", "heuristic_fallback"],
+      "description": "Camino que produjo la clasificación. Sólo se publican estos dos valores: heuristic es interno del dominio y el transporte lo rechaza."
+    },
+    "similar_incident_ids": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 64
+      },
+      "maxItems": 3,
+      "uniqueItems": true,
+      "description": "Incidentes registrados usados como contexto, de mayor a menor similitud. Nunca incluye el propio incident_id. Una lista vacía es válida."
+    }
+  }
+}

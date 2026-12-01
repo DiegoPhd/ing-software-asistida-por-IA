@@ -19,6 +19,22 @@ def cargar_reportes_de_muestra() -> List[Dict[str, Any]]:
     return json.loads(RUTA_MUESTRA.read_text(encoding="utf-8"))
 
 
+@pytest.fixture(autouse=True)
+def entorno_offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Aísla cada prueba del proveedor de IA y de un PostgreSQL real (D14).
+
+    La composición inyecta el agente cuando existe `GEMINI_API_KEY` y el
+    repositorio PostgreSQL cuando `DATABASE_URL` apunta a ese motor. Sin esta
+    fixture, la suite dependería de la máquina del desarrollador: haría red,
+    consumiría cuota o intentaría abrir el servidor. Las pruebas que simulan la
+    clave o un DSN concreto los vuelven a fijar con `monkeypatch` dentro del
+    propio test; `monkeypatch` restaura el entorno original al terminar.
+    """
+    for nombre in ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_EMBEDDING_MODEL"):
+        monkeypatch.delenv(nombre, raising=False)
+    monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
+
+
 @pytest.fixture(scope="session")
 def reportes_muestra() -> List[Dict[str, Any]]:
     return cargar_reportes_de_muestra()

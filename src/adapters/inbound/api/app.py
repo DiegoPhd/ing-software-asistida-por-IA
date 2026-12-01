@@ -1,7 +1,6 @@
 """Aplicación FastAPI de los adaptadores REST de triaje, resumen y ciclo de vida."""
 
 import os
-from dataclasses import asdict
 from typing import List, Optional, Set
 
 from fastapi import FastAPI, Request
@@ -19,7 +18,7 @@ from src.adapters.inbound.api.errors import (
     manejar_validacion_de_aplicacion,
     manejar_validacion_de_esquema,
 )
-from src.adapters.inbound.api.schemas import TriageRequest, TriageResponse
+from src.adapters.inbound.api.schemas import TriageRequest
 from src.adapters.inbound.health_contract import HealthResponse, to_health_response
 from src.adapters.inbound.lifecycle_contract import (
     CreateIncidentRequest,
@@ -34,6 +33,7 @@ from src.adapters.inbound.summary_contract import (
     to_summary_response,
 )
 from src.adapters.inbound.temporal_contract import parse_instante_naive
+from src.adapters.inbound.triage_contract import TriageResponse, to_triage_response
 from src.adapters.outbound.factory import build_incident_service
 from src.application.services import (
     CREATE_CREACION_INVALIDA,
@@ -41,6 +41,7 @@ from src.application.services import (
     SLA_REFERENCIA_INVALIDA,
     SLA_SOLICITUD_INVALIDA,
     SUMMARY_SOLICITUD_INVALIDA,
+    TRIAGE_SOLICITUD_INVALIDA,
     DataInconsistencyError,
     IncidentAlreadyExistsError,
     IncidentNotFoundError,
@@ -52,6 +53,7 @@ TITULO = "IncidentOps · Operación"
 RUTA_INCIDENTES = "/api/v1/incidents"
 RUTA_RESUMEN = "/api/v1/incidents/summary"
 RUTA_SLA = "/api/v1/incidents/{incident_id}/sla"
+PARAMETROS_TRIAGE: Set[str] = set()
 PARAMETROS_RESUMEN: Set[str] = {"component", "reference_time"}
 PARAMETROS_ALTA: Set[str] = set()
 PARAMETROS_SLA: Set[str] = {"reference_time"}
@@ -144,10 +146,13 @@ def create_app(service: Optional[IncidentService] = None) -> FastAPI:
         "/api/v1/incidents/triage",
         response_model=TriageResponse,
     )
-    def triage(payload: TriageRequest) -> TriageResponse:
-        """Clasifica un reporte y devuelve severidad, componente y equipo."""
+    def triage(request: Request, payload: TriageRequest) -> TriageResponse:
+        """Clasifica un reporte y publica el documento compartido del triaje."""
+        _rechazar_parametros(
+            request, PARAMETROS_TRIAGE, TRIAGE_SOLICITUD_INVALIDA, "triaje"
+        )
         resultado = caso_de_uso.triage_incident(payload.incident_id, payload.raw_text)
-        return TriageResponse(**asdict(resultado))
+        return to_triage_response(resultado)
 
     @aplicacion.get(
         RUTA_RESUMEN,

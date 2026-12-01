@@ -143,6 +143,8 @@ def test_us1_alta_http_clasifica_y_persiste_en_open(base_temporal: Path) -> None
         "duplicate_group_key": None,
         "is_duplicate": False,
         "duplicate_of": [],
+        "triage_strategy": "heuristic_fallback",
+        "similar_incident_ids": [],
     }
     persistido = SQLiteIncidentRepository(str(base_temporal)).get_incident("INC-3001")
     assert persistido is not None

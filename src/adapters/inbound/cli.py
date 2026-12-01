@@ -6,7 +6,6 @@ no calcula SLA, no decide equivalencias ni importa el adaptador HTTP.
 
 import json
 import sys
-from dataclasses import asdict
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -23,6 +22,7 @@ from src.adapters.inbound.summary_contract import (
     to_summary_response,
 )
 from src.adapters.inbound.temporal_contract import parse_instante_naive
+from src.adapters.inbound.triage_contract import to_triage_response
 from src.adapters.outbound.factory import ConfigurationError, build_incident_service
 from src.application.services import (
     CREATE_CREACION_INVALIDA,
@@ -175,7 +175,13 @@ def triage(
         help="Archivo JSON con un único reporte {incident_id, raw_text}.",
     ),
 ) -> None:
-    """Clasifica un reporte y escribe el resultado en JSON sobre stdout."""
+    """Clasifica un reporte y escribe el resultado en JSON sobre stdout.
+
+    Sale 0 cuando produce la clasificación (agéntica o de respaldo) y 1 ante una
+    entrada inválida de aplicación (`ValidationError`), que es la excepción
+    declarada del contrato de H001. Los errores propios del adaptador —fuente
+    ambigua, archivo ilegible, conflicto de identificador— conservan la salida 2.
+    """
     try:
         id_final, texto = _resolver_entrada(incident_id, raw_text, archivo)
         resultado = build_incident_service().triage_incident(id_final, texto)
@@ -184,12 +190,13 @@ def triage(
         raise typer.Exit(2)
     except ValidationError as exc:
         _emitir_error(exc.code, exc.field, exc.detail)
-        raise typer.Exit(2)
+        raise typer.Exit(1)
     except Exception as exc:  # noqa: BLE001 - el borde traduce cualquier fallo a código 1
         typer.echo(f"Error inesperado: {exc}", err=True)
         raise typer.Exit(1)
 
-    typer.echo(json.dumps(asdict(resultado), ensure_ascii=False, indent=2))
+    documento = to_triage_response(resultado).model_dump(mode="json")
+    typer.echo(json.dumps(documento, ensure_ascii=False, indent=2))
 
 
 @app.command("summary")

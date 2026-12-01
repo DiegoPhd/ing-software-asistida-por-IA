@@ -28,6 +28,8 @@ CAMPOS = {
     "recommended_team",
     "rationale",
     "duplicate_group_key",
+    "strategy",
+    "similar_incident_ids",
 }
 
 
@@ -44,6 +46,8 @@ def test_caida_critica_devuelve_p0(cliente_http: TestClient) -> None:
     assert cuerpo["component"] == "payments-gateway"
     assert cuerpo["recommended_team"] == "Backend-Core"
     assert cuerpo["duplicate_group_key"] is None
+    assert cuerpo["strategy"] == "heuristic_fallback"
+    assert cuerpo["similar_incident_ids"] == []
 
 
 def test_cuenta_bloqueada_no_es_p0(cliente_http: TestClient) -> None:

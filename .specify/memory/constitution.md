@@ -24,6 +24,13 @@ Ninguna otra capa DEBE redeclarar esos tipos ni sus reglas. DTOs de transporte,
 esquemas Pydantic, filas SQL y modelos de CLI se mapean explícitamente en el borde
 y SÓLO PUEDEN contener lo necesario para el transporte.
 
+La clasificación por impacto DEBE seguir residiendo en `src/domain/triage_rules.py`.
+`classify_impact` es, a la vez, el baseline del triaje y el mecanismo de respaldo
+obligatorio: ninguna capacidad, incluido el triaje asistido por IA (Principio VIII),
+PUEDE retirarlo, reemplazarlo ni reimplementar su precedencia, su valor por defecto
+o el orden de comprobación de componentes fuera del dominio. El dominio sigue siendo
+la autoridad del catálogo cerrado y de la resolución de equipo.
+
 Mientras dure la migración, `src/models.py`, `legacy/triage_rules.py` y
 `src/sla_calculator.py` son legado transitorio: NO DEBEN recibir reglas nuevas ni
 convertirse en fuente de verdad alternativa. Cada reto migra su capacidad a
@@ -31,7 +38,8 @@ convertirse en fuente de verdad alternativa. Cada reto migra su capacidad a
 
 **Razón**: una sola definición elimina la divergencia histórica entre
 `models.py` y `sla_calculator.py` y garantiza que REST, CLI, MCP y persistencia
-evalúen exactamente las mismas reglas.
+evalúen exactamente las mismas reglas. Conservar `classify_impact` como baseline
+asegura que toda mejora de recall siga siendo opcional y reversible.
 
 ### II. Dominio puro y auditable
 
@@ -41,6 +49,18 @@ módulos de `src` ajenos a `src.domain`. En particular, están prohibidos `sqlit
 `pydantic`, ORMs, `print`, logging, red, sistema de archivos, `datetime.now()` y
 `random`.
 
+La prohibición es explícita y no admite excepciones para IA:
+
+- NO DEBE importarse ningún SDK de LLM, cliente de proveedor, `langgraph`,
+  `langchain`, `langchain-google-genai` ni ninguna abstracción equivalente.
+- NO DEBE importarse el SDK de MCP ni ningún servidor o cliente de protocolo.
+- NO DEBE realizarse E/S de red de ningún tipo, ni directa ni a través de una
+  dependencia transitiva.
+- NO DEBE leerse el entorno (`os.environ`, `os.getenv`, ficheros `.env`) ni
+  detectarse la presencia de claves como `GEMINI_API_KEY`.
+- NO DEBE abrirse una conexión a PostgreSQL, a un índice vectorial o a cualquier
+  servicio externo.
+
 El tiempo de referencia DEBE entrar como argumento explícito o mediante
 `ClockPort`. El dominio NO DEBE mantener estado global mutable ni producir efectos
 observables fuera de su valor de retorno. Misma entrada, mismo historial y mismo
@@ -48,7 +68,8 @@ observables fuera de su valor de retorno. Misma entrada, mismo historial y mismo
 devueltos.
 
 **Razón**: sin reloj, entorno ni E/S implícitos, las reglas son reproducibles y
-verificables con pruebas unitarias sin infraestructura.
+verificables con pruebas unitarias sin infraestructura. Un clasificador con red,
+cuota y salida variable no puede vivir en el núcleo sin destruir esa propiedad.
 
 ### III. Arquitectura Hexagonal estricta
 
@@ -60,7 +81,7 @@ La dependencia es unidireccional y no negociable:
 | `src/domain/` | Entidades, valores y reglas puras |
 | `src/application/` | Casos de uso, puertos y transacciones |
 | `src/adapters/inbound/` | REST (FastAPI), CLI (Typer) y futuro MCP |
-| `src/adapters/outbound/` | Persistencia y fuentes de datos; intercambiables |
+| `src/adapters/outbound/` | Persistencia, fuentes de datos y clasificadores con IA; intercambiables |
 | `src/adapters/outbound/factory.py` | Único punto que construye clases concretas y selecciona el repositorio por `DATABASE_URL` |
 
 Reglas obligatorias:
@@ -73,19 +94,29 @@ Reglas obligatorias:
   uso. NO PUEDE duplicar reglas ni obligar a modificar el dominio; si requiere una
   capacidad nueva, se añade un caso de uso.
 - El dominio NO DEBE conocer la existencia de ningún adaptador.
+- Todo clasificador con IA DEBE vivir en `src/adapters/outbound/`; la aplicación
+  sólo conoce su puerto (Principio VIII).
 
 **Razón**: es la decisión de ADR-003, enmendada por ADR-009 en el contrato de
 interfaces (FastAPI y Typer desde H001) y completada por ADR-004 (persistencia
-dual sin ORM) y ADR-008 (runtime en contenedores). Fijar la frontera permite
-añadir MCP, PostgreSQL o contenedores sin reescribir reglas.
+dual sin ORM), ADR-008 (runtime en contenedores) y ADR-011 (triaje agéntico detrás
+de un puerto). Fijar la frontera permite añadir MCP, PostgreSQL, contenedores o
+modelos de lenguaje sin reescribir reglas.
 
 ### IV. Puertos explícitos y composición única
 
 `src/application/ports.py` DEBE declarar los puertos secundarios con
-`typing.Protocol`, sin herencia obligatoria ni dependencias externas. En H003 el
-puerto de persistencia es `IncidentRepositoryPort` y `ClockPort` ya cuenta con
-`SystemClock`; `SlaPolicyPort` se incorporará cuando un caso de uso lo requiera,
-con implementación y prueba reales.
+`typing.Protocol`, sin herencia obligatoria ni dependencias externas. Los puertos
+vigentes son `IncidentRepositoryPort`, `ClockPort`, `IncidentSemanticSearchPort` y
+`TriageClassifierPort`; `SlaPolicyPort` se incorporará cuando un caso de uso lo
+requiera, con implementación y prueba reales.
+
+`TriageClassifierPort` recibe el identificador y el texto crudo del reporte y
+devuelve un resultado de triaje con la estrategia aplicada. Su firma NO DEBE
+mencionar LangGraph, Gemini, Pydantic ni tipos de transporte. `IncidentService`
+depende del puerto y NUNCA de una implementación concreta, igual que ya ocurre con
+la persistencia, el reloj y la búsqueda semántica; la aplicación NO DEBE elegir si
+usa IA, ni consultar el entorno para decidirlo.
 
 `src/application/services.py` DEBE contener `IncidentService` y los casos de uso
 vigentes en cada hito. En H003: triaje individual, resumen de activos, alta
@@ -103,9 +134,16 @@ autoconstruir sus dependencias de persistencia. Todo el SQL, DDL, siembra de
 políticas y mapeo fila → entidad vive exclusivamente en
 `src/adapters/outbound/`.
 
+La misma composición DEBE decidir qué implementación de `TriageClassifierPort` se
+inyecta: el agente con IA siempre que exista clave del proveedor, con independencia
+del motor de almacenamiento; el índice semántico es un soporte opcional que sólo
+habilita la recuperación de contexto y no condiciona la inyección. En cualquier otro
+caso se inyecta el clasificador determinista del dominio. La construcción del
+clasificador NO DEBE abrir conexiones, ejecutar DDL ni leer la clave en el dominio.
+
 **Razón**: `typing.Protocol` mantiene el acoplamiento estructural y permite dobles
-en memoria; una raíz de composición única hace que cambiar de motor sea un cambio
-localizado y auditable.
+en memoria; una raíz de composición única hace que cambiar de motor, de modelo o de
+proveedor sea un cambio localizado y auditable.
 
 ### V. Stack gobernado y dependencias justificadas
 
@@ -117,6 +155,10 @@ localizado y auditable.
   (parcialmente reemplazado por ADR-004). La selección se resuelve exclusivamente
   por `DATABASE_URL`; cualquier motor adicional DEBE tener un ADR aprobado antes
   de introducir su dependencia.
+- Clasificación con IA: `langgraph` y `langchain-google-genai`, aprobados por
+  ADR-010 y ADR-011 y confinados a `src/adapters/outbound/`. NO DEBEN importarse
+  desde `src/domain/` ni desde `src/application/`, y su importación DEBE ser
+  perezosa para que la ausencia del proveedor no impida importar el módulo.
 - Runtime: topología de referencia multi-contenedor con Docker Compose (`api` y
   `db: postgres:16-alpine`), conforme a ADR-008. La imagen de la API no contiene
   credenciales ni estado persistente; la base usa un volumen nombrado y un
@@ -128,7 +170,8 @@ localizado y auditable.
   `uv.lock`; no se instalan paquetes fuera de `uv`.
 
 **Razón**: un stack pequeño y explícito mantiene el repositorio reproducible y
-evita que el framework o el ORM se conviertan en el centro del sistema.
+evita que el framework, el ORM o el proveedor de modelos se conviertan en el centro
+del sistema.
 
 ### VI. Fronteras verificadas estáticamente con Ruff
 
@@ -143,10 +186,12 @@ El comando DEBE terminar sin errores antes de integrar. La configuración vive e
 detecten, como mínimo:
 
 1. Importaciones prohibidas en `src/domain/` (frameworks, persistencia, CLI,
-   `pydantic`, `os.environ`).
+   `pydantic`, `os.environ`, SDK de LLM, `langgraph`, `langchain` y MCP).
 2. Importaciones de `src.adapters` dentro de `src/application/`.
 3. Importaciones de `src.adapters.outbound` o `src.adapters.inbound` concretos
    entre adaptadores cuando exista un puerto o caso de uso equivalente.
+4. Importaciones de SDK de LLM, `langgraph`, `langchain` o MCP fuera de
+   `src/adapters/outbound/`.
 
 Desactivar una regla de frontera exige justificación en el PR y, si cambia la
 topología, un ADR. La revisión manual sigue siendo obligatoria: Ruff complementa,
@@ -177,10 +222,51 @@ Reglas:
 - Los escenarios BDD son el contrato de aceptación: si el código y el escenario
   discrepan, se corrige el código o se enmienda el escenario con justificación,
   nunca se silencia la prueba.
+- Las pruebas de cualquier clasificador con IA son 100 % offline: usan dobles de
+  prueba del puerto y del proveedor, y NO DEBEN invocar la red, a Gemini ni a
+  PostgreSQL. Esta regla aplica a pruebas unitarias, de aceptación y de contrato.
 
 **Razón**: el comportamiento operativo de IncidentOps (clasificación, SLA,
 duplicados) es exactamente lo que se degrada en silencio; los escenarios
-ejecutables son la única evidencia de que las interfaces comparten semántica.
+ejecutables son la única evidencia de que las interfaces comparten semántica. Un
+proveedor externo en la suite haría que el resultado dependiera de la clave, la
+cuota y la red.
+
+### VIII. Triaje asistido por IA con respaldo determinista
+
+El triaje PUEDE apoyarse en un clasificador con IA, pero esa capacidad es siempre
+opcional, está confinada a un adaptador de salida y NUNCA es requisito de
+disponibilidad. Reglas no negociables:
+
+1. **Pureza del dominio**: `src/domain/` permanece 100 % puro y determinista y
+   conserva `classify_impact` como baseline y mecanismo de fallback (Principios I
+   y II). El dominio NO DEBE importar SDK de LLM, LangGraph, LangChain, MCP, ni
+   realizar red o lectura de entorno.
+2. **Puerto único**: todo clasificador con IA reside en `src/adapters/outbound/` e
+   implementa `TriageClassifierPort`. La aplicación sólo conoce el puerto y no
+   elige la implementación ni consulta el entorno (Principio IV).
+3. **Respaldo garantizado**: si falta `GEMINI_API_KEY`, el proveedor falla o agota
+   el tiempo, o el grafo devuelve un literal inválido, la operación DEBE responder
+   con `strategy="heuristic_fallback"` y un resultado de triaje válido, producido
+   por el baseline determinista del dominio. El error NUNCA se propaga como fallo
+   del caso de uso.
+4. **Validación de la propuesta**: la salida del modelo se trata como propuesta y
+   DEBE validarse contra el catálogo cerrado del dominio; un componente
+   desconocido, una severidad fuera del enum, un equipo incoherente con el
+   componente o una respuesta incompleta se descartan y activan el respaldo.
+5. **Auditoría de la estrategia**: la respuesta del caso de uso DEBE declarar qué
+   camino produjo la clasificación. Una degradación silenciosa está prohibida.
+6. **Alcance**: el clasificador de triaje NO DEBE decidir `duplicate_group_key`,
+   escribir en el índice semántico ni ejecutar E/S dentro del cerrojo de alta. La
+   clasificación ocurre antes del cerrojo y su resultado sólo es una entrada de la
+   operación: la única escritura en `incidents` sigue siendo el `INSERT` estricto y
+   la estrategia y el contexto histórico sólo se publican en la respuesta, nunca se
+   persisten como datos del incidente.
+
+**Razón**: ADR-011 relaja la restricción derivada de §I y §II —triaje
+exclusivamente determinista— sin tocar la pureza del núcleo. El proveedor mejora
+el recall, pero la disponibilidad y la reproducibilidad siguen descansando en las
+reglas del dominio.
 
 ## Restricciones Adicionales
 
@@ -239,6 +325,37 @@ defecto es P2.
   otro duplicado; si el candidato ya es duplicado, se hereda su clave.
 - La tabla exhaustiva de palabras y componentes es responsabilidad exclusiva de
   `src/domain/` y cambiarla exige pruebas de aceptación.
+- El triaje asistido por IA SÓLO PUEDE refinar severidad y componente dentro del
+  catálogo cerrado; su propuesta se valida en el adaptador y, ante cualquier
+  descarte, se responde con `classify_impact` y `strategy="heuristic_fallback"`.
+
+### Triaje asistido por IA y respaldo determinista
+
+- `TriageClassifierPort` es el único contrato que la aplicación conoce; el agente
+  con IA (`src/adapters/outbound/`) y el clasificador determinista lo satisfacen
+  de forma estructural.
+- La raíz de composición inyecta el agente siempre que disponga de
+  `GEMINI_API_KEY`, con independencia del motor de almacenamiento, y el índice
+  semántico es un soporte opcional que sólo habilita la recuperación de contexto;
+  en cualquier otro escenario inyecta el clasificador determinista sin abrir
+  conexiones ni ejecutar DDL.
+- La ausencia de `GEMINI_API_KEY` es un estado válido y no un error de arranque.
+- Un fallo del proveedor, un timeout, un error de red, una cuota agotada o una
+  salida inválida se degradan a `strategy="heuristic_fallback"` con resultado
+  válido; jamás a un error visible para el canal.
+- La estrategia aplicada (`heuristic_fallback` o la del camino asistido) DEBE
+  formar parte de la respuesta auditable y los diagnósticos van a `stderr`, nunca
+  a `stdout`.
+- Una operación publicada (REST, CLI o MCP) informa únicamente
+  `strategy="langgraph_agent"` o `strategy="heuristic_fallback"`; el valor heredado
+  `"heuristic"` es interno del dominio y NO PUEDE publicarse, ni como clasificación
+  asistida ni para ocultar una degradación. Los contratos de transporte rechazan
+  cualquier otro literal.
+- Ninguna prueba unitaria, de aceptación o de contrato del clasificador con IA
+  llama a la red, a Gemini ni a PostgreSQL; se usan dobles de prueba del puerto y
+  del proveedor.
+- Las políticas de redacción y retención de datos enviados al proveedor no están
+  definidas y son deuda explícita: operar con datos reales exige un ADR previo.
 
 ### Catálogo cerrado de equipos
 
@@ -286,6 +403,8 @@ evadir el catálogo. Añadir o retirar un equipo exige ADR y pruebas de aceptaci
   tratarse como fuente de verdad.
 - `CONTEXT_LOG.md` es la bitácora calificada de ingeniería de prompts: NO DEBE
   reescribirse como relleno ni regenerarse de forma automática.
+- El respaldo determinista del triaje NO DEBE retirarse cuando exista un
+  clasificador con IA: es la garantía de disponibilidad, no una etapa transitoria.
 
 ## Flujo de Desarrollo y Puertas de Calidad
 
@@ -305,6 +424,8 @@ Un PR NO se integra si incumple cualquiera de estas condiciones:
 7. La documentación afectada (`AGENTS.md`, `README.md`, `ROADMAP.md`) se actualiza
    en el mismo PR.
 8. Código, docstrings y documentación se mantienen en español.
+9. Ningún clasificador con IA importa fuera de `src/adapters/outbound/`, y ninguna
+   prueba unitaria o de aceptación llama a la red, a Gemini ni a PostgreSQL.
 
 Los cambios se desarrollan en la rama actual y se integran por PR
 a `main`. No se dejan dos formas competidoras de invocar una capacidad: al migrar
@@ -340,7 +461,7 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 
 - Cada PR DEBE declarar cómo cumple las puertas de calidad y adjuntar la evidencia
   de los comandos ejecutados.
-- La revisión verifica los ocho puntos de "Flujo de Desarrollo y Puertas de
+- La revisión verifica los nueve puntos de "Flujo de Desarrollo y Puertas de
   Calidad"; una violación bloquea la fusión, no se registra como deuda.
 - Una capacidad nueva no se acepta sin escenarios BDD en verde y sin ADR cuando
   corresponda.
@@ -351,4 +472,4 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 esta Constitución describe obligaciones. Ante conflicto, prevalece la
 Constitución.
 
-**Version**: 1.2.1 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-11-23
+**Version**: 1.4.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-01

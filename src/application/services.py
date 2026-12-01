@@ -8,16 +8,25 @@ al puerto y delega las reglas (clasificación, equivalencia y SLA) en
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime
+import sys
 import threading
-from typing import Dict, Iterator, Optional
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
-from src.application.ports import ClockPort, IncidentRepositoryPort
+from src.application.ports import (
+    ClockPort,
+    DuplicateDetectorPort,
+    IncidentRepositoryPort,
+    IncidentSemanticSearchPort,
+    TriageClassifierPort,
+)
 from src.domain.models import (
     MAX_TITULO,
     ActiveIncidentsSummary,
+    DuplicateDetectionResult,
     Incident,
     InvalidIncidentError,
     SLAEvaluationDetail,
+    SimilarIncidentMatch,
     TemporalInconsistencyError,
     derivar_titulo,
 )
@@ -37,6 +46,7 @@ TRIAGE_ID_VACIO = "TRIAGE_ID_VACIO"
 TRIAGE_TEXTO_VACIO = "TRIAGE_TEXTO_VACIO"
 TRIAGE_ID_DEMASIADO_LARGO = "TRIAGE_ID_DEMASIADO_LARGO"
 TRIAGE_TEXTO_DEMASIADO_LARGO = "TRIAGE_TEXTO_DEMASIADO_LARGO"
+TRIAGE_SOLICITUD_INVALIDA = "TRIAGE_SOLICITUD_INVALIDA"
 
 SUMMARY_COMPONENTE_DEMASIADO_LARGO = "SUMMARY_COMPONENTE_DEMASIADO_LARGO"
 SUMMARY_REFERENCIA_INVALIDA = "SUMMARY_REFERENCIA_INVALIDA"
@@ -62,6 +72,10 @@ SLA_REFERENCIA_INCONSISTENTE = "SLA_REFERENCIA_INCONSISTENTE"
 SLA_DATOS_INCONSISTENTES = "SLA_DATOS_INCONSISTENTES"
 SLA_INCIDENTE_NO_ENCONTRADO = "SLA_INCIDENTE_NO_ENCONTRADO"
 SLA_ERROR_INTERNO = "SLA_ERROR_INTERNO"
+
+SEARCH_CONSULTA_VACIA = "SEARCH_CONSULTA_VACIA"
+SEARCH_LIMITE_INVALIDO = "SEARCH_LIMITE_INVALIDO"
+SEARCH_ALMACEN_NO_DISPONIBLE = "SEARCH_ALMACEN_NO_DISPONIBLE"
 
 
 class ValidationError(Exception):
@@ -119,22 +133,51 @@ class IncidentNotFoundError(Exception):
         super().__init__(self.detail)
 
 
+class SemanticStoreUnavailableError(Exception):
+    """El almacén semántico no está configurado o no puede atenderse (503)."""
+
+    def __init__(self, detail: Optional[str] = None) -> None:
+        self.code = SEARCH_ALMACEN_NO_DISPONIBLE
+        self.field = "semantic_store"
+        self.detail = detail or (
+            "El almacén semántico no está configurado o no está disponible."
+        )
+        self.status = 503
+        super().__init__(self.detail)
+
+
 @dataclass(frozen=True)
 class IncidentCreationResult:
-    """Incidente persistido junto con el veredicto informativo de duplicados."""
+    """Incidente persistido, aviso de duplicados y triaje que lo clasificó.
+
+    `triage_strategy` y `similar_incident_ids` son obligatorios y sólo de
+    respuesta: no forman parte de `Incident`, no se escriben en `incidents` ni
+    en el índice semántico y no exigen columnas nuevas (FR-019). Al no tener
+    valor por defecto, el transporte no puede publicar una estrategia vacía.
+    """
 
     incident: Incident
-    duplicate: DuplicateAssessment
+    duplicate: Union[DuplicateAssessment, DuplicateDetectionResult]
+    triage_strategy: str
+    similar_incident_ids: Tuple[str, ...]
 
 
 class IncidentService:
     """Orquesta triaje, alta, resumen y auditoría de SLA de incidentes."""
 
     def __init__(
-        self, repository: IncidentRepositoryPort, clock: Optional[ClockPort] = None
+        self,
+        repository: IncidentRepositoryPort,
+        clock: Optional[ClockPort] = None,
+        semantic_store: Optional[IncidentSemanticSearchPort] = None,
+        duplicate_detector: Optional[DuplicateDetectorPort] = None,
+        triage_classifier: Optional[TriageClassifierPort] = None,
     ) -> None:
         self._repository = repository
         self._clock = clock
+        self._semantic_store = semantic_store
+        self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
         self._locks_guard = threading.Lock()
         self._component_locks: Dict[str, threading.Lock] = {}
 
@@ -156,9 +199,16 @@ class IncidentService:
     # ------------------------------------------------------------------
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
-        """Valida la entrada y delega la clasificación en el dominio."""
+        """Valida la entrada y delega la clasificación en el clasificador.
+
+        La validación de `incident_id` y `raw_text` ocurre antes de invocar al
+        clasificador, de modo que una entrada vacía no llega al agente ni al
+        almacenamiento (FR-014). Sin clasificador inyectado se conserva el
+        camino determinista heredado; ese resultado informa `"heuristic"` y el
+        contrato de transporte lo rechaza, así que no es publicable.
+        """
         self._validar(incident_id, raw_text)
-        return classify_impact(incident_id, raw_text)
+        return self._clasificar(incident_id, raw_text)
 
     def get_active_incidents_summary(
         self,
@@ -226,7 +276,9 @@ class IncidentService:
         instante = created_at if created_at is not None else self._ahora()
         self._validar_creacion(instante)
 
-        triaje = classify_impact(id_limpio, texto)
+        # La clasificación ocurre fuera del cerrojo por componente: una llamada
+        # de red no serializa las altas del mismo componente (Constitución §VIII).
+        triaje = self._clasificar(id_limpio, texto)
         incidente = Incident(
             incident_id=id_limpio,
             title=titulo,
@@ -242,15 +294,98 @@ class IncidentService:
 
         with self._cerrojo_de_componente(triaje.component):
             candidatos = self._repository.find_open_duplicates(incidente)
-            evaluacion = assess_duplicates(incidente, candidatos)
-            if evaluacion.duplicate_group_key is not None:
-                incidente = replace(
-                    incidente, duplicate_group_key=evaluacion.duplicate_group_key
+            evaluacion_estructural = assess_duplicates(incidente, candidatos)
+            if self._duplicate_detector is None:
+                evaluacion: Union[DuplicateAssessment, DuplicateDetectionResult] = (
+                    evaluacion_estructural
                 )
+                if evaluacion_estructural.duplicate_group_key is not None:
+                    incidente = replace(
+                        incidente,
+                        duplicate_group_key=evaluacion_estructural.duplicate_group_key,
+                    )
+            else:
+                clave_semilla = (
+                    evaluacion_estructural.duplicate_group_key
+                    or incidente.incident_id
+                )
+                evaluacion = self._duplicate_detector.detect_open_duplicates(
+                    incident_id=incidente.incident_id,
+                    title=incidente.title,
+                    raw_text=incidente.raw_text or "",
+                    duplicate_group_key=clave_semilla,
+                    incident=incidente,
+                )
+                if evaluacion.is_duplicate and evaluacion.duplicate_of:
+                    clave = self._resolver_clave_de_grupo(evaluacion.duplicate_of)
+                    if clave is not None:
+                        incidente = replace(
+                            incidente, duplicate_group_key=clave
+                        )
             # El puerto traduce el conflicto de clave primaria; nunca reemplaza.
             self._repository.save_incident(incidente)
 
-        return IncidentCreationResult(incident=incidente, duplicate=evaluacion)
+        self._indexar_incidente(incidente)
+        return IncidentCreationResult(
+            incident=incidente,
+            duplicate=evaluacion,
+            triage_strategy=triaje.strategy,
+            similar_incident_ids=tuple(triaje.similar_incident_ids),
+        )
+
+    # ------------------------------------------------------------------
+    # H005 · Búsqueda semántica de incidentes parecidos
+    # ------------------------------------------------------------------
+
+    def search_similar_incidents(
+        self, query: str, limit: int = 5, only_open: bool = True
+    ) -> List[SimilarIncidentMatch]:
+        """Busca incidentes parecidos por similitud coseno, sin escribir nada.
+
+        Valida la consulta y el límite antes de tocar el índice. Si el servicio
+        no tiene almacén semántico, o si el almacén falla, se informa un error
+        de indisponibilidad con estado 503 para que el adaptador de entrada lo
+        traduzca sin reinterpretar la regla.
+        """
+        if not isinstance(query, str):
+            raise ValidationError(
+                SEARCH_CONSULTA_VACIA,
+                "query",
+                "El campo query debe ser texto.",
+            )
+        texto = query.strip()
+        if not texto:
+            raise ValidationError(
+                SEARCH_CONSULTA_VACIA,
+                "query",
+                "El campo query no puede estar vacío ni contener solo espacios.",
+            )
+        if not isinstance(limit, int) or isinstance(limit, bool) or limit < 1:
+            raise ValidationError(
+                SEARCH_LIMITE_INVALIDO,
+                "limit",
+                "El campo limit debe ser un entero mayor o igual a 1.",
+            )
+        if self._semantic_store is None:
+            raise SemanticStoreUnavailableError(
+                "El almacén semántico no está configurado en este servicio."
+            )
+
+        try:
+            return self._semantic_store.search_similar(
+                query_text=texto,
+                limit=limit,
+                only_open=bool(only_open),
+            )
+        except Exception as exc:  # noqa: BLE001 - el puerto externo degrada a 503
+            sys.stderr.write(
+                "[incidentops] Fallo del índice semántico al buscar "
+                f"'{texto[:80]}': {type(exc).__name__}: {exc}\n"
+            )
+            sys.stderr.flush()
+            raise SemanticStoreUnavailableError(
+                "El índice semántico no está disponible en este momento."
+            ) from exc
 
     # ------------------------------------------------------------------
     # H003 · Auditoría de SLA de un incidente concreto
@@ -316,6 +451,55 @@ class IncidentService:
     # ------------------------------------------------------------------
     # Utilidades internas
     # ------------------------------------------------------------------
+
+    def _clasificar(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica con el puerto inyectado o, en su defecto, con el dominio.
+
+        `triage_incident` y `create_incident` comparten este único punto para
+        que la semántica de clasificación sea idéntica en los tres canales
+        (FR-015). El servicio no elige implementación, no normaliza los
+        identificadores de contexto y no reinterpreta la estrategia.
+        """
+        if self._triage_classifier is not None:
+            return self._triage_classifier.classify(incident_id, raw_text)
+        return classify_impact(incident_id, raw_text)
+
+    def _resolver_clave_de_grupo(
+        self, duplicate_of: Tuple[str, ...]
+    ) -> Optional[str]:
+        """Resuelve la clave del original más antiguo del grupo detectado."""
+        originales = []
+        for incident_id in duplicate_of:
+            original = self._repository.get_incident(incident_id)
+            if original is not None:
+                originales.append(original)
+        if not originales:
+            return duplicate_of[0] if duplicate_of else None
+        original = min(
+            originales,
+            key=lambda incidente: (incidente.created_at, incidente.incident_id),
+        )
+        return original.duplicate_group_key or original.incident_id
+
+    def _indexar_incidente(self, incidente: Incident) -> None:
+        """Indexa el alta de forma tolerante: un fallo no revierte el registro."""
+        if self._semantic_store is None:
+            return
+        try:
+            self._semantic_store.index_incident(
+                incident_id=incidente.incident_id,
+                title=incidente.title,
+                raw_text=incidente.raw_text or "",
+                component=incidente.component,
+                status=incidente.status,
+            )
+        except Exception as exc:  # noqa: BLE001 - cuota/red no abortan el alta
+            sys.stderr.write(
+                "[incidentops] No se pudo indexar el incidente "
+                f"{incidente.incident_id} en el índice semántico: "
+                f"{type(exc).__name__}: {exc}\n"
+            )
+            sys.stderr.flush()
 
     def _ahora(self) -> datetime:
         """Resuelve el instante actual con el reloj inyectado o el heredado."""

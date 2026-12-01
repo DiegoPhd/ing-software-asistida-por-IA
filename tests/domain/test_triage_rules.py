@@ -2,7 +2,7 @@
 
 import pytest
 
-from src.domain.triage_rules import classify_impact
+from src.domain.triage_rules import TriageResult, classify_impact
 from tests.conftest import cargar_reportes_de_muestra
 
 ESPERADOS = {
@@ -84,3 +84,58 @@ def test_el_resultado_no_es_mutable() -> None:
 
     with pytest.raises(Exception):
         resultado.severity = "P0"  # type: ignore[misc]
+
+
+# ---------------------------------------------------------------------------
+# H006 · Extensión del resultado del triaje (FR-001/FR-002/FR-009)
+# ---------------------------------------------------------------------------
+
+
+def test_el_resultado_conserva_los_seis_campos_y_acepta_construccion_posicional() -> None:
+    """FR-001: los seis campos vigentes primero y los dos nuevos al final."""
+    resultado = TriageResult(
+        "INC-3001",
+        "P0",
+        "payments-gateway",
+        "Backend-Core",
+        "Justificación legible.",
+    )
+
+    assert resultado.incident_id == "INC-3001"
+    assert resultado.severity == "P0"
+    assert resultado.component == "payments-gateway"
+    assert resultado.recommended_team == "Backend-Core"
+    assert resultado.rationale == "Justificación legible."
+    assert resultado.duplicate_group_key is None
+    assert resultado.strategy == "heuristic"
+    assert resultado.similar_incident_ids == ()
+
+
+def test_los_campos_nuevos_admiten_valores_explicitos() -> None:
+    """FR-002/FR-003: la estrategia y el contexto son datos del resultado."""
+    resultado = TriageResult(
+        "INC-3002",
+        "P1",
+        "database-cluster",
+        "Data-DBA",
+        "Pool saturado.",
+        None,
+        "langgraph_agent",
+        ("INC-4101", "INC-4102"),
+    )
+
+    assert resultado.strategy == "langgraph_agent"
+    assert resultado.similar_incident_ids == ("INC-4101", "INC-4102")
+
+
+def test_classify_impact_marca_la_estrategia_heredada_sin_contexto() -> None:
+    """FR-009: la regla determinista no cambia y usa los valores por defecto."""
+    resultado = classify_impact(
+        "INC-3003", "El gateway de pagos devuelve HTTP 502 en las transacciones."
+    )
+
+    assert resultado.severity == "P0"
+    assert resultado.component == "payments-gateway"
+    assert resultado.recommended_team == "Backend-Core"
+    assert resultado.strategy == "heuristic"
+    assert resultado.similar_incident_ids == ()

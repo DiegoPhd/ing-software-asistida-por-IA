@@ -70,6 +70,47 @@ dedicada y verificación real de conectividad operativa.
 - **Deuda deliberada**: el bloqueo por componente sigue siendo de proceso; no hay migraciones
   versionadas ni pooler y los datos SQLite no se migran automáticamente.
 
+## H005 · Recuperación semántica, duplicados asistidos y canal MCP — **Entregado (2026-11-30)**
+
+Encontrar incidentes parecidos por significado, avisar de duplicados abiertos más allá de la
+similitud léxica y operar los mismos casos de uso desde un cliente LLM.
+
+- **Valor**: el alta reconoce paráfrasis y sinónimos sin dejar de funcionar cuando el proveedor
+  externo falla, y el operador puede consultar antecedentes parecidos antes de registrar.
+- **Listo cuando**: el alta produce un veredicto de duplicados con su estrategia auditada, la
+  consulta de incidentes parecidos responde sobre el índice y una caída del proveedor degrada a la
+  regla determinista sin impedir el registro.
+- **Entregado**: `src/adapters/outbound/pgvector_semantic_store.py` implementa
+  `IncidentSemanticSearchPort` sobre la tabla derivada `incident_embeddings`;
+  `src/adapters/outbound/langgraph_duplicate_detector.py` aporta el grafo con verificación
+  estructurada y `HeuristicDuplicateDetector` como reserva determinista de H003;
+  `IncidentService.search_similar_incidents` publica la consulta de parecidos;
+  `src/adapters/outbound/factory.py` compone índice y detector solo para PostgreSQL con
+  `GEMINI_API_KEY`; `src/adapters/inbound/mcp_server.py` es el tercer adaptador de entrada, con seis
+  herramientas sobre el mismo `IncidentService`. Los puertos `IncidentSemanticSearchPort` y
+  `DuplicateDetectorPort` viven en `src/application/ports.py`. Evidencia en
+  [ADR-010](adr/010-indice-semantico-pgvector.md) y en el registro de trazabilidad
+  [`specs/005-semantic-incident-index/`](../specs/005-semantic-incident-index/README.md).
+- **Deuda deliberada**: el índice es una proyección derivada y no se reconstruye ni migra de forma
+  automática; la búsqueda semántica solo se publica por MCP (REST y CLI conservan sus contratos);
+  si el rol de base no puede crear la extensión `vector`, hay que habilitarla a mano en el volumen;
+  el corto circuito semántico puede declarar «no duplicado» aunque la regla estructural encontrara
+  equivalentes y ambas señales no se reconcilian; el canal MCP no tiene ADR propio y ADR-010 solo lo
+  trata como consumidor del índice.
+
+## H006 — Triaje agéntico con respaldo determinista
+
+Clasificar severidad, componente, equipo y clave de correlación con un agente inteligente que use el
+historial de incidentes parecidos como referencia, conservando el motor determinista como respaldo
+automático en REST, CLI y MCP.
+
+- **Valor**: el sistema entiende reportes parafraseados y sigue respondiendo aunque falle el
+  proveedor de IA.
+- **Listo cuando**: un reporte parafraseado se clasifica correctamente por el agente, el historial
+  enriquece la respuesta y, sin credenciales o ante un fallo del LLM, la misma operación responde
+  con `strategy="heuristic_fallback"` en los tres canales.
+- **Estado**: pendiente de entrega; el hito aún no se ha cerrado.
+
 ---
 
 ## Criterios del roadmap
