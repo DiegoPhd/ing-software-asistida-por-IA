@@ -1,0 +1,21 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "incidentops": {
+      "type": "local",
+      "enabled": true,
+      "command": [
+        "uv",
+        "run",
+        "--no-sync",
+        "incidentops-mcp"
+      ],
+      "environment": {
+        "DATABASE_URL": "postgresql://incidentops:incidentops@localhost:5432/incidentops",
+        "GEMINI_API_KEY": "{env:GEMINI_API_KEY}",
+        "GEMINI_MODEL": "gemini-3.5-flash-lite",
+        "GEMINI_EMBEDDING_MODEL": "gemini-embedding-001"
+      }
+    }
+  }
+}
