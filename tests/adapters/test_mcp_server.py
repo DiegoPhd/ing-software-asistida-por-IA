@@ -17,6 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from src.adapters.inbound import mcp_server
 from src.adapters.inbound.mcp_server import create_server, mcp
+from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifier
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.services import IncidentService
 from src.domain.models import SimilarIncidentMatch
@@ -49,7 +50,9 @@ class _ServicioFalso:
 
     def triage_incident(self, incident_id: str, raw_text: str) -> Any:
         self.llamadas.append((incident_id, raw_text))
-        return classify_impact(incident_id, raw_text)
+        # La composición de producción siempre inyecta una implementación del
+        # puerto: `"heuristic"` no es un valor publicable (FR-002).
+        return RuleBasedTriageClassifier().classify(incident_id, raw_text)
 
     def check_health(self) -> bool:
         self.llamadas.append("check_health")
@@ -127,6 +130,8 @@ def test_triaje_clasifica_sin_persistir() -> None:
     assert triaje["component"] == "payments-gateway"
     assert triaje["recommended_team"] == "Backend-Core"
     assert triaje["duplicate_group_key"] is None
+    assert triaje["strategy"] == "heuristic_fallback"
+    assert triaje["similar_incident_ids"] == []
     # No hay alta: el resumen sigue vacío.
     resumen = _llamar(servidor, "get_active_incidents_summary", {})
     assert resumen["total_active"] == 0
@@ -165,6 +170,8 @@ def test_alta_persiste_y_el_resumen_la_incluye() -> None:
     assert creado["is_duplicate"] is False
     assert creado["duplicate_of"] == []
     assert creado["created_at"].startswith(BASE)
+    assert creado["triage_strategy"] == "heuristic_fallback"
+    assert creado["similar_incident_ids"] == []
 
     resumen = _llamar(
         servidor,
@@ -522,7 +529,11 @@ def test_funciones_mcp_con_repositorio_en_memoria() -> None:
     """
     repositorio = SQLiteIncidentRepository(":memory:")
     reloj = _RelojFijo(datetime(2026, 11, 20, 11, 0, 0))
-    servidor = create_server(IncidentService(repositorio, clock=reloj))
+    servidor = create_server(
+        IncidentService(
+            repositorio, clock=reloj, triage_classifier=RuleBasedTriageClassifier()
+        )
+    )
 
     triaje = _llamar(
         servidor,

@@ -21,6 +21,10 @@ from src.adapters.outbound.langgraph_duplicate_detector import (
     HeuristicDuplicateDetector,
     LangGraphDuplicateDetector,
 )
+from src.adapters.outbound.langgraph_triage_agent import (
+    LangGraphTriageAgent,
+    RuleBasedTriageClassifier,
+)
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.ports import IncidentRepositoryPort
@@ -171,3 +175,89 @@ def test_resolve_database_path_conserva_las_rutas_sqlite(tmp_path: Path) -> None
     assert resolve_database_path(f"sqlite:///{ruta}") == str(ruta)
     with pytest.raises(ConfigurationError):
         resolve_database_path(DSN_LOCAL_NO_ALCANZABLE)
+
+
+# ---------------------------------------------------------------------------
+# H006 · Matriz de composición del clasificador de triaje (data-model §7)
+# ---------------------------------------------------------------------------
+
+
+def test_sin_clave_inyecta_la_fachada_determinista() -> None:
+    """Sin credencial, el triaje degrada a la fachada determinista."""
+    servicio = build_incident_service("sqlite:///:memory:")
+
+    assert isinstance(servicio._triage_classifier, RuleBasedTriageClassifier)
+    assert servicio._semantic_store is None
+
+
+def test_sin_clave_en_postgres_tampoco_construye_el_almacen() -> None:
+    """La falta de credencial conserva la composición de H005 intacta."""
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert isinstance(servicio._triage_classifier, RuleBasedTriageClassifier)
+    assert servicio._semantic_store is None
+    assert isinstance(servicio._duplicate_detector, HeuristicDuplicateDetector)
+
+
+def test_con_clave_en_memoria_inyecta_el_agente_sin_almacen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FR-025: memoria o SQLite no prohíben el agente, solo omiten el contexto."""
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+
+    servicio = build_incident_service()
+
+    assert isinstance(servicio._triage_classifier, LangGraphTriageAgent)
+    assert servicio._triage_classifier._semantic_store is None
+    assert servicio._semantic_store is None
+    assert isinstance(servicio._duplicate_detector, HeuristicDuplicateDetector)
+
+
+def test_con_clave_en_sqlite_inyecta_el_agente_sin_almacen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La fila «SQLite + clave» habilita el agente con recuperación omitida."""
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+
+    servicio = build_incident_service("sqlite:///:memory:")
+
+    assert isinstance(servicio._triage_classifier, LangGraphTriageAgent)
+    assert servicio._triage_classifier._semantic_store is None
+    assert servicio._semantic_store is None
+
+
+def test_con_clave_y_postgres_comparte_el_almacen_perezoso(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con PostgreSQL y clave, agente y detector comparten el proxy perezoso."""
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert isinstance(servicio._triage_classifier, LangGraphTriageAgent)
+    assert isinstance(servicio._semantic_store, _AlmacenSemanticoPerezoso)
+    assert servicio._triage_classifier._semantic_store is servicio._semantic_store
+    assert isinstance(servicio._duplicate_detector, LangGraphDuplicateDetector)
+
+
+def test_construir_el_servicio_no_abre_conexiones_ni_ejecuta_ddl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FR-022: la composición no depende de que el motor esté vivo."""
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert servicio._semantic_store._instancia is None
+    assert servicio.check_health() is False
+    assert servicio._semantic_store._instancia is None
+
+
+def test_la_clave_vacia_se_trata_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Una credencial en blanco no construye el agente ni abre conexiones."""
+    monkeypatch.setenv("GEMINI_API_KEY", "   ")
+
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert isinstance(servicio._triage_classifier, RuleBasedTriageClassifier)
+    assert servicio._semantic_store is None

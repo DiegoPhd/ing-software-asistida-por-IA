@@ -32,6 +32,7 @@ from src.adapters.inbound.lifecycle_contract import (
 from src.adapters.inbound.problem import build_problem
 from src.adapters.inbound.summary_contract import to_summary_response
 from src.adapters.inbound.temporal_contract import parse_instante_naive
+from src.adapters.inbound.triage_contract import to_triage_response
 from src.adapters.outbound.factory import ConfigurationError, build_incident_service
 from src.application.services import (
     CREATE_CREACION_INVALIDA,
@@ -243,16 +244,21 @@ def create_server(service: Optional[IncidentService] = None) -> MCPServer:
 
     @mcp.tool()
     def triage_incident(incident_id: str, raw_text: str) -> dict:
-        """Clasifica un reporte de incidente y devuelve su triaje, sin persistir nada.
+        """Clasifica un reporte por su impacto real y devuelve el triaje enriquecido, sin persistir nada.
 
         Funcionamiento:
-            Aplica las reglas de impacto del dominio sobre el texto recibido y
-            devuelve la severidad, el componente afectado, el equipo
-            recomendado y la justificación. Es una operación de solo lectura:
-            no crea, modifica ni consulta incidentes almacenados y no detecta
-            duplicados reales, por lo que `duplicate_group_key` siempre llega
-            en `None`. Úsala para previsualizar cómo se clasificará un reporte
-            antes de darlo de alta con `create_incident`.
+            Delega en el mismo caso de uso que REST y la consola. Con credencial
+            del proveedor, un agente de LangGraph consulta incidentes pasados
+            parecidos como contexto de sólo lectura y propone severidad,
+            componente y equipo; sin credencial, con el proveedor caído, con el
+            tiempo agotado o con una propuesta fuera del catálogo cerrado,
+            clasifica la regla determinista de impacto vigente. Es una operación
+            de sólo lectura: no crea, modifica ni consulta incidentes por
+            identificador, no escribe el índice semántico y no detecta
+            duplicados reales, por lo que `duplicate_group_key` siempre llega en
+            `None`. La consulta de contexto se acota a cuatro segundos y su
+            fallo nunca degrada la estrategia. Úsala para previsualizar cómo se
+            clasificará un reporte antes de darlo de alta con `create_incident`.
 
         Args:
             incident_id: Identificador del reporte, por ejemplo `INC-1001`.
@@ -263,25 +269,38 @@ def create_server(service: Optional[IncidentService] = None) -> MCPServer:
                 10 000 caracteres. No puede estar vacío ni contener solo
                 espacios. La clasificación depende del impacto descrito
                 (indisponibilidad, timeouts, lentitud, cosmética), nunca de
-                palabras como "urgente".
+                palabras como "urgente"; el agente reconoce además paráfrasis
+                que no usan las palabras literales del catálogo.
 
         Returns:
-            Diccionario con las claves `incident_id`, `severity` (`P0`-`P3`),
-            `component`, `recommended_team`, `rationale` y
-            `duplicate_group_key` (siempre `None` en esta herramienta).
+            Diccionario con `incident_id`, `severity` (`P0`-`P3`), `component`,
+            `recommended_team`, `rationale`, `duplicate_group_key` (siempre
+            `None` aquí), `strategy` y `similar_incident_ids`. `strategy` vale
+            `"langgraph_agent"` cuando clasificó la vía agéntica y
+            `"heuristic_fallback"` cuando la vía agéntica no pudo usarse y
+            clasificó el respaldo determinista; nunca se publica `"heuristic"`.
+            `similar_incident_ids` es una lista de hasta tres identificadores
+            históricos, sin repetir y sin el propio incidente, en orden de
+            similitud descendente; queda vacía si no hay almacén semántico o si
+            el índice falla o agota el plazo.
 
         Errores:
             Lanza un error de herramienta con documento problem+json cuando
             `incident_id` está vacío o supera 64 caracteres (`TRIAGE_ID_VACIO`,
             `TRIAGE_ID_DEMASIADO_LARGO`) o cuando `raw_text` está vacío o
             supera 10 000 caracteres (`TRIAGE_TEXTO_VACIO`,
-            `TRIAGE_TEXTO_DEMASIADO_LARGO`). No toca la base de datos, así que
-            no falla por conexión.
+            `TRIAGE_TEXTO_DEMASIADO_LARGO`); la validación ocurre antes de
+            invocar al agente y al almacenamiento. `CONFIG_DATABASE_URL_INVALIDA`
+            (422) cubre una configuración inválida al construir el servicio y
+            `TRIAGE_ERROR_INTERNO` (500) cualquier otro fallo inesperado. La
+            degradación del proveedor no es un error: devuelve un resultado
+            válido con `strategy="heuristic_fallback"`. No toca la base de
+            datos, así que no falla por conexión.
         """
         return _ejecutar(
-            lambda: asdict(
+            lambda: to_triage_response(
                 servicio.obtener().triage_incident(incident_id, raw_text)
-            ),
+            ).model_dump(mode="json"),
             TRIAGE_ERROR_INTERNO,
             "triage_incident",
         )
@@ -332,8 +351,16 @@ def create_server(service: Optional[IncidentService] = None) -> MCPServer:
             Diccionario con `incident_id`, `title`, `component`, `severity`,
             `recommended_team`, `status` (siempre `OPEN`), `created_at`,
             `resolved_at` (`None` en el alta), `duplicate_group_key`,
-            `is_duplicate` y `duplicate_of` (lista de identificadores previos
-            equivalentes, vacía si no hay duplicado).
+            `is_duplicate`, `duplicate_of` (lista de identificadores previos
+            equivalentes, vacía si no hay duplicado), `triage_strategy` y
+            `similar_incident_ids`. `triage_strategy` informa la estrategia del
+            triaje que clasificó el alta con los mismos valores y semántica que
+            `strategy` en `triage_incident` (`"langgraph_agent"` o
+            `"heuristic_fallback"`), y `similar_incident_ids` el contexto
+            histórico consultado (hasta tres identificadores, sin repetir y sin
+            el propio incidente; vacío sin almacén o si el índice falla).
+            Ninguno de los dos es un dato persistido: no se guardan en el
+            incidente, no tienen columna y se recalculan en cada operación.
 
         Errores:
             `CREATE_ID_VACIO` o `CREATE_ID_DEMASIADO_LARGO` por el
@@ -343,7 +370,9 @@ def create_server(service: Optional[IncidentService] = None) -> MCPServer:
             respeta el formato naive; `CREATE_ID_CONFLICTO` (409) si el
             identificador ya existe; `CONFIG_DATABASE_URL_INVALIDA` (422) si la
             configuración de la base es inválida y `CREATE_ERROR_INTERNO`
-            (500) ante cualquier otro fallo, incluida una base inaccesible.
+            (500) ante cualquier otro fallo, incluida una base inaccesible. Una
+            degradación del proveedor no produce error: el alta se completa con
+            `triage_strategy: "heuristic_fallback"`.
         """
 
         def operacion() -> Dict[str, Any]:

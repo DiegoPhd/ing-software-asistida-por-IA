@@ -5,6 +5,7 @@ from typing import List, Optional
 from src.application.ports import (
     DuplicateDetectorPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.domain.models import (
     DuplicateDetectionResult,
@@ -12,6 +13,7 @@ from src.domain.models import (
     IncidentStatus,
     SimilarIncidentMatch,
 )
+from src.domain.triage_rules import TriageResult, classify_impact
 
 
 class _DobleCompleto:
@@ -79,3 +81,19 @@ def test_el_doble_completo_satisface_ambos_protocolos() -> None:
 def test_un_doble_incompleto_no_satisface_el_protocolo_de_busqueda() -> None:
     assert not isinstance(_SoloBusqueda(), IncidentSemanticSearchPort)
     assert not isinstance(_SoloBusqueda(), DuplicateDetectorPort)
+
+
+class _ClasificadorEstructural:
+    """Doble que solo implementa `classify`, sin herencia del protocolo."""
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        return classify_impact(incident_id, raw_text)
+
+
+def test_el_clasificador_minimo_satisface_el_puerto_por_conformidad() -> None:
+    """FR-H006: la conformidad con `TriageClassifierPort` es estructural."""
+    assert isinstance(_ClasificadorEstructural(), TriageClassifierPort)
+
+
+def test_un_doble_sin_classify_no_satisface_el_puerto_de_clasificacion() -> None:
+    assert not isinstance(_DobleCompleto(), TriageClassifierPort)

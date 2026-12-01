@@ -33,6 +33,7 @@ from src.adapters.inbound.mcp_server import create_server
 from src.adapters.outbound.langgraph_duplicate_detector import (
     LangGraphDuplicateDetector,
 )
+from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifier
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.services import IncidentService
 from src.domain.models import Incident, SimilarIncidentMatch
@@ -547,6 +548,9 @@ def _servidor_con_detector(
         repositorio,
         semantic_store=store,
         duplicate_detector=detector,
+        # La composición de producción siempre inyecta un clasificador: el
+        # transporte no publica el valor interno `"heuristic"` (FR-002).
+        triage_classifier=RuleBasedTriageClassifier(),
     )
     return create_server(servicio)
 

@@ -1,6 +1,7 @@
 """Pruebas de los casos de uso de triaje, alta persistente y auditoría de SLA."""
 
 from datetime import datetime, timedelta
+from dataclasses import fields, replace
 from typing import List, Optional, Sequence
 
 import pytest
@@ -28,6 +29,7 @@ from src.application.services import (
     ValidationError,
 )
 from src.domain.models import Incident
+from src.domain.triage_rules import TriageResult, classify_impact
 
 BASE = datetime(2026, 11, 20, 10, 0, 0)
 TEXTO_P0 = (
@@ -462,3 +464,87 @@ def test_el_caso_de_uso_de_salud_delega_en_el_puerto(conectado: bool) -> None:
 
     assert IncidentService(repositorio).check_health() is conectado
     assert repositorio.consultas == 1
+
+
+# ---------------------------------------------------------------------------
+# H006 · Clasificador inyectado y resultado del alta enriquecido
+# ---------------------------------------------------------------------------
+
+
+class _ClasificadorEspia:
+    """Doble estructural de `TriageClassifierPort` que registra sus llamadas."""
+
+    def __init__(self, resultado: Optional[TriageResult] = None) -> None:
+        self._resultado = resultado
+        self.llamadas: List[tuple] = []
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        self.llamadas.append((incident_id, raw_text))
+        if self._resultado is not None:
+            return self._resultado
+        return replace(
+            classify_impact(incident_id, raw_text),
+            strategy="langgraph_agent",
+            similar_incident_ids=("INC-4101",),
+        )
+
+
+def test_el_triaje_delega_en_el_clasificador_inyectado() -> None:
+    """FR-015: el caso de uso solo secuencia; el adaptador clasifica."""
+    clasificador = _ClasificadorEspia()
+    servicio = IncidentService(_RepositorioVacio(), triage_classifier=clasificador)
+
+    resultado = servicio.triage_incident("INC-6001", TEXTO_P0)
+
+    assert clasificador.llamadas == [("INC-6001", TEXTO_P0)]
+    assert resultado.strategy == "langgraph_agent"
+    assert resultado.similar_incident_ids == ("INC-4101",)
+
+
+def test_el_alta_usa_el_mismo_clasificador_y_transporta_el_contexto() -> None:
+    """FR-012/FR-019: la estrategia y el contexto viajan sin persistirse."""
+    repositorio = _RepositorioFalso()
+    clasificador = _ClasificadorEspia()
+    servicio = IncidentService(
+        repositorio, clock=_RelojFijo(), triage_classifier=clasificador
+    )
+
+    resultado = servicio.create_incident("INC-6006", TEXTO_P0)
+
+    assert clasificador.llamadas == [("INC-6006", TEXTO_P0)]
+    assert resultado.triage_strategy == "langgraph_agent"
+    assert resultado.similar_incident_ids == ("INC-4101",)
+    nombres = {campo.name for campo in fields(resultado.incident)}
+    assert "triage_strategy" not in nombres
+    assert "similar_incident_ids" not in nombres
+    assert repositorio.guardados == [resultado.incident]
+
+
+def test_sin_clasificador_el_triaje_usa_el_dominio_y_no_se_puede_publicar() -> None:
+    """FR-002: `"heuristic"` sobrevive en el dominio, pero no es publicable."""
+    from pydantic import ValidationError as PydanticValidationError
+
+    from src.adapters.inbound.triage_contract import to_triage_response
+
+    servicio = IncidentService(_RepositorioVacio())
+
+    resultado = servicio.triage_incident("INC-1001", TEXTO_P0)
+
+    assert resultado.strategy == "heuristic"
+    with pytest.raises(PydanticValidationError):
+        to_triage_response(resultado)
+
+
+def test_la_validacion_ocurre_antes_de_invocar_al_clasificador() -> None:
+    """FR-014: una entrada vacía no llega al agente ni al almacenamiento."""
+    clasificador = _ClasificadorEspia()
+    servicio = IncidentService(_RepositorioVacio(), triage_classifier=clasificador)
+
+    with pytest.raises(ValidationError) as triaje:
+        servicio.triage_incident("INC-1001", "   ")
+    with pytest.raises(ValidationError) as alta:
+        servicio.create_incident("INC-1001", "   ")
+
+    assert triaje.value.code == TRIAGE_TEXTO_VACIO
+    assert alta.value.code == CREATE_TEXTO_VACIO
+    assert clasificador.llamadas == []

@@ -5,6 +5,9 @@ escritura; `ClockPort` incorpora el reloj como puerto secundario cuando el caso
 de uso debe resolver el instante actual (H003). `IncidentSemanticSearchPort` y
 `DuplicateDetectorPort` añaden la recuperación semántica y el veredicto de
 duplicados sin acoplar la aplicación a pgvector ni a un proveedor de LLM.
+`TriageClassifierPort` (H006) declara la clasificación como puerto, de modo que
+la vía agéntica y el respaldo determinista son intercambiables sin que la
+aplicación conozca LangGraph, Gemini ni el entorno.
 """
 
 from datetime import datetime
@@ -16,6 +19,7 @@ from src.domain.models import (
     IncidentStatus,
     SimilarIncidentMatch,
 )
+from src.domain.triage_rules import TriageResult
 
 
 @runtime_checkable
@@ -92,6 +96,21 @@ class IncidentSemanticSearchPort(Protocol):
         el resultado y `min_similarity` descarta coincidencias por debajo del
         umbral. `exclude_incident_id` permite omitir el propio incidente.
         """
+        ...
+
+
+@runtime_checkable
+class TriageClassifierPort(Protocol):
+    """Clasificador de reportes: vía agéntica o respaldo determinista (H006).
+
+    La firma no menciona LangGraph, Gemini, Pydantic ni tipos de transporte: la
+    aplicación elige una implementación en la raíz de composición y aquí sólo
+    conoce el contrato. La conformidad es estructural, de modo que la fachada
+    determinista y el agente lo satisfacen sin heredar.
+    """
+
+    def classify(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica un reporte validado y declara la estrategia aplicada."""
         ...
 
 

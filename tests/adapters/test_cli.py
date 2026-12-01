@@ -60,20 +60,21 @@ def test_triaje_desde_archivo(runner_cli: CliRunner, tmp_path: Path) -> None:
     assert json.loads(resultado.stdout)["severity"] == "P0"
 
 
-def test_texto_en_blanco_sale_con_codigo_2(runner_cli: CliRunner) -> None:
+def test_texto_en_blanco_sale_con_codigo_1(runner_cli: CliRunner) -> None:
+    """FR-014: la entrada inválida de aplicación en el triaje sale 1."""
     resultado = runner_cli.invoke(
         app, ["triage", "--incident-id", "INC-1003", "--raw-text", "   "]
     )
 
-    assert resultado.exit_code == 2
+    assert resultado.exit_code == 1
     assert resultado.stdout.strip() == ""
     assert "TRIAGE_TEXTO_VACIO" in _error(resultado)
 
 
-def test_identificador_ausente_sale_con_codigo_2(runner_cli: CliRunner) -> None:
+def test_identificador_ausente_sale_con_codigo_1(runner_cli: CliRunner) -> None:
     resultado = runner_cli.invoke(app, ["triage", "--raw-text", TEXTO_P0])
 
-    assert resultado.exit_code == 2
+    assert resultado.exit_code == 1
     assert "TRIAGE_ID_VACIO" in _error(resultado)
 
 

@@ -26,8 +26,8 @@ PROBLEM_JSON = "application/problem+json"
 _DETALLES_ESQUEMA: Dict[str, str] = {
     "SUMMARY": "La solicitud del resumen no cumple el esquema esperado.",
     "TRIAGE": (
-        "La solicitud no cumple el esquema esperado: se requieren incident_id "
-        "y raw_text como texto."
+        "La solicitud de triaje no cumple el esquema esperado: se requieren "
+        "incident_id y raw_text como texto y ningún campo desconocido."
     ),
     "CREATE": (
         "La solicitud de alta no cumple el esquema esperado: se requieren "

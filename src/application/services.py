@@ -17,6 +17,7 @@ from src.application.ports import (
     DuplicateDetectorPort,
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
+    TriageClassifierPort,
 )
 from src.domain.models import (
     MAX_TITULO,
@@ -45,6 +46,7 @@ TRIAGE_ID_VACIO = "TRIAGE_ID_VACIO"
 TRIAGE_TEXTO_VACIO = "TRIAGE_TEXTO_VACIO"
 TRIAGE_ID_DEMASIADO_LARGO = "TRIAGE_ID_DEMASIADO_LARGO"
 TRIAGE_TEXTO_DEMASIADO_LARGO = "TRIAGE_TEXTO_DEMASIADO_LARGO"
+TRIAGE_SOLICITUD_INVALIDA = "TRIAGE_SOLICITUD_INVALIDA"
 
 SUMMARY_COMPONENTE_DEMASIADO_LARGO = "SUMMARY_COMPONENTE_DEMASIADO_LARGO"
 SUMMARY_REFERENCIA_INVALIDA = "SUMMARY_REFERENCIA_INVALIDA"
@@ -146,10 +148,18 @@ class SemanticStoreUnavailableError(Exception):
 
 @dataclass(frozen=True)
 class IncidentCreationResult:
-    """Incidente persistido junto con el veredicto informativo de duplicados."""
+    """Incidente persistido, aviso de duplicados y triaje que lo clasificó.
+
+    `triage_strategy` y `similar_incident_ids` son obligatorios y sólo de
+    respuesta: no forman parte de `Incident`, no se escriben en `incidents` ni
+    en el índice semántico y no exigen columnas nuevas (FR-019). Al no tener
+    valor por defecto, el transporte no puede publicar una estrategia vacía.
+    """
 
     incident: Incident
     duplicate: Union[DuplicateAssessment, DuplicateDetectionResult]
+    triage_strategy: str
+    similar_incident_ids: Tuple[str, ...]
 
 
 class IncidentService:
@@ -161,11 +171,13 @@ class IncidentService:
         clock: Optional[ClockPort] = None,
         semantic_store: Optional[IncidentSemanticSearchPort] = None,
         duplicate_detector: Optional[DuplicateDetectorPort] = None,
+        triage_classifier: Optional[TriageClassifierPort] = None,
     ) -> None:
         self._repository = repository
         self._clock = clock
         self._semantic_store = semantic_store
         self._duplicate_detector = duplicate_detector
+        self._triage_classifier = triage_classifier
         self._locks_guard = threading.Lock()
         self._component_locks: Dict[str, threading.Lock] = {}
 
@@ -187,9 +199,16 @@ class IncidentService:
     # ------------------------------------------------------------------
 
     def triage_incident(self, incident_id: str, raw_text: str) -> TriageResult:
-        """Valida la entrada y delega la clasificación en el dominio."""
+        """Valida la entrada y delega la clasificación en el clasificador.
+
+        La validación de `incident_id` y `raw_text` ocurre antes de invocar al
+        clasificador, de modo que una entrada vacía no llega al agente ni al
+        almacenamiento (FR-014). Sin clasificador inyectado se conserva el
+        camino determinista heredado; ese resultado informa `"heuristic"` y el
+        contrato de transporte lo rechaza, así que no es publicable.
+        """
         self._validar(incident_id, raw_text)
-        return classify_impact(incident_id, raw_text)
+        return self._clasificar(incident_id, raw_text)
 
     def get_active_incidents_summary(
         self,
@@ -257,7 +276,9 @@ class IncidentService:
         instante = created_at if created_at is not None else self._ahora()
         self._validar_creacion(instante)
 
-        triaje = classify_impact(id_limpio, texto)
+        # La clasificación ocurre fuera del cerrojo por componente: una llamada
+        # de red no serializa las altas del mismo componente (Constitución §VIII).
+        triaje = self._clasificar(id_limpio, texto)
         incidente = Incident(
             incident_id=id_limpio,
             title=titulo,
@@ -305,7 +326,12 @@ class IncidentService:
             self._repository.save_incident(incidente)
 
         self._indexar_incidente(incidente)
-        return IncidentCreationResult(incident=incidente, duplicate=evaluacion)
+        return IncidentCreationResult(
+            incident=incidente,
+            duplicate=evaluacion,
+            triage_strategy=triaje.strategy,
+            similar_incident_ids=tuple(triaje.similar_incident_ids),
+        )
 
     # ------------------------------------------------------------------
     # H005 · Búsqueda semántica de incidentes parecidos
@@ -425,6 +451,18 @@ class IncidentService:
     # ------------------------------------------------------------------
     # Utilidades internas
     # ------------------------------------------------------------------
+
+    def _clasificar(self, incident_id: str, raw_text: str) -> TriageResult:
+        """Clasifica con el puerto inyectado o, en su defecto, con el dominio.
+
+        `triage_incident` y `create_incident` comparten este único punto para
+        que la semántica de clasificación sea idéntica en los tres canales
+        (FR-015). El servicio no elige implementación, no normaliza los
+        identificadores de contexto y no reinterpreta la estrategia.
+        """
+        if self._triage_classifier is not None:
+            return self._triage_classifier.classify(incident_id, raw_text)
+        return classify_impact(incident_id, raw_text)
 
     def _resolver_clave_de_grupo(
         self, duplicate_of: Tuple[str, ...]

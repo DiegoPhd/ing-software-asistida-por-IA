@@ -112,13 +112,16 @@ POST /api/v1/incidents/triage
 {"incident_id": "INC-1001", "raw_text": "..."}
 ```
 
-Devuelve `200 OK` con `severity`, `component`, `recommended_team`, `rationale` y
+Devuelve `200 OK` con `severity`, `component`, `recommended_team`, `rationale`,
 `duplicate_group_key` (siempre `null` en el triaje stateless de H001; la clave
-real la resuelve el alta persistente de H003). Las entradas inválidas responden
-`422` con `application/problem+json` y un `code` estable.
+real la resuelve el alta persistente de H003), `strategy` y
+`similar_incident_ids` (sobre el triaje enriquecido de H006). Las entradas
+inválidas responden `422` con `application/problem+json` y un `code` estable.
 
-Códigos de salida de la CLI: `0` éxito, `2` entrada inválida, `1` error
-inesperado.
+Códigos de salida de la CLI: `0` éxito, `2` entrada inválida de argumentos y
+`1` error de aplicación. El comando `triage` sale `1` ante una entrada inválida
+de aplicación (identificador o texto vacío); los errores propios del adaptador
+—fuente ambigua, archivo ilegible o identificador en conflicto— conservan `2`.
 
 ---
 
@@ -385,14 +388,69 @@ trazabilidad [`specs/005-semantic-incident-index/`](specs/005-semantic-incident-
 
 ---
 
-## 7. Pruebas, fronteras y rendimiento
+## 7. H006 · Triaje agéntico con contexto histórico y respaldo determinista
+
+Añade el puerto `TriageClassifierPort` y dos implementaciones intercambiables: un
+agente de LangGraph con Gemini que recupera incidentes parecidos como contexto de
+sólo lectura y propone severidad, componente y equipo; y una fachada determinista
+sobre `classify_impact` que actúa como respaldo. El triaje es **de sólo lectura**:
+no persiste el resultado, no escribe el índice semántico, no modifica incidentes y
+no decide `duplicate_group_key`.
+
+El puerto vive en `src/application/ports.py`; el agente y la fachada en
+`src/adapters/outbound/langgraph_triage_agent.py`, con imports perezosos de
+LangGraph y LangChain; la composición sigue siendo única en
+`src/adapters/outbound/factory.py`, que lee `GEMINI_API_KEY` una sola vez. Los
+tres canales publican el mismo documento de
+`src/adapters/inbound/triage_contract.py`.
+
+### Cuándo se activa
+
+| `DATABASE_URL` | `GEMINI_API_KEY` | Clasificador | Almacén semántico | Detector de duplicados |
+|---|---|---|---|---|
+| ausente / SQLite / memoria | ausente o vacía | `RuleBasedTriageClassifier` | No | Estructural (H003) |
+| ausente / SQLite / memoria | presente | `LangGraphTriageAgent` | No (recuperación omitida) | Estructural (H003) |
+| PostgreSQL | ausente o vacía | `RuleBasedTriageClassifier` | No | Estructural (H003) |
+| PostgreSQL | presente | `LangGraphTriageAgent` | Proxy perezoso compartido | LLM + reserva estructural |
+
+### Campos nuevos
+
+`strategy` (en el triaje) y `triage_strategy` (en el alta) sólo admiten
+`"langgraph_agent"` y `"heuristic_fallback"`. El valor interno `"heuristic"` del
+`dataclass` del dominio no se publica: el contrato de transporte lo rechaza.
+`similar_incident_ids` es la lista de hasta tres identificadores históricos
+—abiertos o resueltos— sin repetir, en orden de similitud descendente y sin el
+propio incidente. Ninguno de los dos se persiste ni exige columnas nuevas.
+
+La recuperación de contexto usa `only_open=False`, `limit=3` y
+`min_similarity=0.45`, se acota a 4 s en un hilo demonio y su fallo sólo deja la
+lista vacía, sin degradar la estrategia. El proveedor se construye con
+`temperature=0`, `timeout=15` y `max_retries=0`; sin credencial, con error, con
+tiempo agotado o con una propuesta fuera del catálogo cerrado, la operación
+responde con `heuristic_fallback` dentro del presupuesto de SC-007.
+
+```bash
+# Sin GEMINI_API_KEY: respaldo determinista, salida 0
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-6001 \
+  --raw-text "La pasarela de pagos no responde: ningún comercio puede cobrar."
+
+# Entrada inválida de aplicación: salida 1 y TRIAGE_TEXTO_VACIO en stderr
+uv run python -m src.adapters.inbound.cli triage --incident-id INC-6001 --raw-text "   "
+```
+
+Evidencia: [ADR-011](docs/adr/011-agente-triaje-langgraph-con-fallback.md) y
+[`specs/006-langgraph-triage-agent/`](specs/006-langgraph-triage-agent/tasks.md).
+
+---
+
+## 8. Pruebas, fronteras y rendimiento
 
 ```bash
 uv run pytest -v
 uv run ruff check src/
 ```
 
-La suite cubre H001, H002, H003, H004 y H005: escenarios BDD de cada
+La suite cubre H001, H002, H003, H004, H005 y H006: escenarios BDD de cada
 especificación, fronteras de SLA y de similitud en `tests/domain/`, alta,
 auditoría, duplicados y salud en `tests/application/test_services.py`, migración,
 conflicto, índice y microsegundos en
@@ -409,6 +467,13 @@ cubren sin red ni Gemini en `tests/adapters/test_pgvector_semantic_store.py`,
 `tests/domain/test_semantic_models.py` y
 `tests/test_week3_mcp_and_dedup_agent.py`; la trazabilidad de H005 está en
 [`specs/005-semantic-incident-index/`](specs/005-semantic-incident-index/README.md).
+El triaje agéntico de H006 se cubre sin red, sin Gemini, sin PostgreSQL y sin
+Docker en `tests/test_spec_006_triage_agent.py` (E-01…E-07 y paridad
+REST/CLI/MCP) y `tests/adapters/test_langgraph_triage_agent.py` (recuperación,
+plazo, validación del catálogo, respaldo y prompt); la matriz de composición se
+prueba en `tests/adapters/test_factory.py` y la conformidad estructural del
+puerto en `tests/application/test_ports.py`. La trazabilidad de H006 está en
+[`specs/006-langgraph-triage-agent/`](specs/006-langgraph-triage-agent/tasks.md).
 
 Prueba de contrato contra PostgreSQL real (opcional, fuera de la suite base):
 
@@ -433,11 +498,11 @@ evidencia: no se importa, no se modifica y no es fuente de verdad.
 
 ---
 
-## 8. Governanza documental
+## 9. Governanza documental
 
 - Constitución técnica: [`docs/constitution.md`](docs/constitution.md) y
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md) (versión
-  **1.2.1**).
+  **1.4.0**).
 - Hoja de ruta: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - ADR: [`docs/adr/`](docs/adr/).
 - Guía operativa para agentes: [`AGENTS.md`](AGENTS.md).

@@ -161,41 +161,47 @@ class _AlmacenSemanticoPerezoso:
 
 
 def build_incident_service(database_url: Optional[str] = None) -> IncidentService:
-    """Ensambla el caso de uso con persistencia, reloj y detección de duplicados.
+    """Ensambla el caso de uso con persistencia, reloj, duplicados y triaje.
 
     Es la única construcción de `IncidentService` del proyecto: REST, CLI y MCP
-    la comparten y ningún adaptador instancia el repositorio, el reloj ni el
-    índice semántico. Para PostgreSQL con `GEMINI_API_KEY` se inyectan el
-    almacén pgvector perezoso y el detector de LangGraph; en SQLite, memoria o
-    sin clave se inyecta el detector heurístico determinista. El adaptador MCP
-    cachea la instancia durante la vida del proceso; los demás canales
-    construyen una por operación.
+    la comparten y ningún adaptador instancia el repositorio, el reloj, el
+    índice semántico ni el clasificador. `GEMINI_API_KEY` se lee una sola vez y
+    decide el clasificador: con clave se inyecta el agente de LangGraph en
+    cualquier motor y sin clave la fachada determinista; el almacén pgvector
+    perezoso sólo existe con PostgreSQL y clave. El detector de duplicados
+    conserva su regla (LangGraph sólo con PostgreSQL y clave; heurístico en el
+    resto). Construir el servicio no abre conexiones, no ejecuta DDL y no
+    importa el SDK del proveedor.
     """
     url = _leer_database_url(database_url)
     repositorio = create_repository(url)
     reloj = SystemClock()
-
     clave_gemini = (os.getenv("GEMINI_API_KEY") or "").strip()
-    if isinstance(repositorio, PostgresIncidentRepository) and clave_gemini:
-        from src.adapters.outbound.langgraph_duplicate_detector import (
-            LangGraphDuplicateDetector,
-        )
 
+    from src.adapters.outbound.langgraph_duplicate_detector import (
+        HeuristicDuplicateDetector,
+        LangGraphDuplicateDetector,
+    )
+    from src.adapters.outbound.langgraph_triage_agent import (
+        LangGraphTriageAgent,
+        RuleBasedTriageClassifier,
+    )
+
+    if isinstance(repositorio, PostgresIncidentRepository) and clave_gemini:
         almacen = _AlmacenSemanticoPerezoso((url or "").strip())
-        detector = LangGraphDuplicateDetector(almacen, repositorio)
         return IncidentService(
             repositorio,
             clock=reloj,
             semantic_store=almacen,
-            duplicate_detector=detector,
+            duplicate_detector=LangGraphDuplicateDetector(almacen, repositorio),
+            triage_classifier=LangGraphTriageAgent(almacen),
         )
-
-    from src.adapters.outbound.langgraph_duplicate_detector import (
-        HeuristicDuplicateDetector,
-    )
 
     return IncidentService(
         repositorio,
         clock=reloj,
         duplicate_detector=HeuristicDuplicateDetector(repositorio),
+        triage_classifier=(
+            LangGraphTriageAgent() if clave_gemini else RuleBasedTriageClassifier()
+        ),
     )

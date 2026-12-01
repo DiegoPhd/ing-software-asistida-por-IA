@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 
 from src.adapters.inbound.api.app import create_app
 from src.adapters.inbound.cli import app as cli_app
+from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifier
 from src.application.services import IncidentService
 from src.domain.models import Incident
 
@@ -251,7 +252,9 @@ def test_el_motor_caido_no_cambia_el_error_generico_de_negocio(
     respondiendo igual; resumen, alta y SLA conservan su error interno genérico
     sin códigos nuevos ni detalles del motor.
     """
-    servicio = IncidentService(_RepositorioCaido())
+    servicio = IncidentService(
+        _RepositorioCaido(), triage_classifier=RuleBasedTriageClassifier()
+    )
     cliente = TestClient(create_app(servicio), raise_server_exceptions=False)
     _cli_con_servicio(monkeypatch, servicio)
 

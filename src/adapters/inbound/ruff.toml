@@ -12,6 +12,7 @@ extend = "../../../pyproject.toml"
 "psycopg" = { msg = "El driver PostgreSQL solo se importa desde src.adapters.outbound." }
 "psycopg2" = { msg = "El driver PostgreSQL solo se importa desde src.adapters.outbound; usa psycopg 3." }
 "langgraph" = { msg = "El inbound no puede depender de frameworks de agentes; usa src.adapters.outbound.factory." }
+"langchain" = { msg = "El inbound no puede depender de frameworks de agentes; usa src.adapters.outbound.factory." }
 "langchain_core" = { msg = "El inbound no puede depender de frameworks de agentes; usa src.adapters.outbound.factory." }
 "langchain_google_genai" = { msg = "El inbound no puede depender de proveedores LLM; usa src.adapters.outbound.factory." }
 "pgvector" = { msg = "El inbound no puede depender de extensiones vectoriales; usa src.adapters.outbound.factory." }
