@@ -44,16 +44,18 @@ from src.application.services import (
     IncidentAlreadyExistsError,
     IncidentNotFoundError,
     IncidentService,
+    SemanticStoreUnavailableError,
     ValidationError,
 )
 
 NOMBRE_SERVIDOR = "incidentops"
 TITULO_SERVIDOR = "IncidentOps · Operación de incidentes"
-VERSION_SERVIDOR = "0.5.0"
+VERSION_SERVIDOR = "0.6.0"
 
 # Código propio del adaptador para un fallo no previsto del triaje; el resto de
 # rutas ya publica su `*_ERROR_INTERNO` desde el caso de uso.
 TRIAGE_ERROR_INTERNO = "TRIAGE_ERROR_INTERNO"
+SEARCH_ERROR_INTERNO = "SEARCH_ERROR_INTERNO"
 HEALTH_ERROR_INTERNO = "HEALTH_ERROR_INTERNO"
 
 # Mismo código que la CLI: la fábrica no pudo interpretar `DATABASE_URL`.
@@ -70,7 +72,9 @@ Flujo recomendado:
 3. `get_active_incidents_summary` resume los incidentes en OPEN o IN_PROGRESS
    con su consumo de SLA.
 4. `evaluate_incident_sla` audita un incidente concreto ya almacenado.
-5. `check_health` comprueba la conectividad con la base de datos.
+5. `search_similar_incidents` recupera incidentes parecidos por similitud
+   coseno sobre el índice semántico, sin modificar nada.
+6. `check_health` comprueba la conectividad con la base de datos.
 
 Las fechas son ISO 8601 naive con separador `T` y sin zona horaria
 (`YYYY-MM-DDTHH:MM:SS[.ffffff]`). Cuando un instante opcional se omite, el
@@ -153,6 +157,10 @@ def _ejecutar(
     except IncidentNotFoundError as exc:
         raise ToolError(_documento(exc.code, exc.field, exc.detail, 404)) from exc
     except DataInconsistencyError as exc:
+        raise ToolError(
+            _documento(exc.code, exc.field, exc.detail, exc.status)
+        ) from exc
+    except SemanticStoreUnavailableError as exc:
         raise ToolError(
             _documento(exc.code, exc.field, exc.detail, exc.status)
         ) from exc
@@ -467,6 +475,69 @@ def create_server(service: Optional[IncidentService] = None) -> MCPServer:
             return to_sla_evaluation_response(detalle).model_dump(mode="json")
 
         return _ejecutar(operacion, SLA_ERROR_INTERNO, "evaluate_incident_sla")
+
+    @mcp.tool()
+    def search_similar_incidents(
+        query: str,
+        limit: int = 5,
+        only_open: bool = True,
+    ) -> dict:
+        """Busca incidentes parecidos por similitud coseno, sin modificar nada.
+
+        Funcionamiento:
+            Consulta el índice semántico de incidentes sobre pgvector y devuelve
+            los registros más parecidos al texto recibido, ordenados por
+            similitud coseno descendente. La búsqueda compara significado, no
+            solo palabras: puede recuperar paráfrasis y sinónimos del mismo
+            síntoma. Es una operación de solo lectura: no crea, actualiza,
+            indexa ni detecta duplicados reales. Úsala para responder "¿hay algo
+            parecido ya abierto?", para enlazar un reporte con su antecedente o
+            para revisar incidentes relacionados antes de un alta.
+
+        Args:
+            query: Texto libre que describe el incidente o el síntoma que se
+                quiere comparar, por ejemplo "pasarela de pagos caída". No puede
+                estar vacío ni contener solo espacios; se recortan los extremos
+                y se elimina ese espacio sobrante antes de calcular el vector.
+            limit: Número máximo de incidentes a devolver. Debe ser un entero
+                mayor o igual a 1; el valor por defecto es 5 y el índice lo acota
+                como máximo a 100. Un valor no positivo se rechaza.
+            only_open: Si es `True` (valor por defecto), restringe la búsqueda a
+                los estados abiertos del índice: `OPEN`, `IN_PROGRESS` y
+                `ESCALATION_REQUIRED`. Si es `False`, también puede devolver
+                `RESOLVED` y `CLOSED`.
+
+        Returns:
+            Diccionario con `total` (cantidad de elementos devueltos) e
+            `incidents`, una lista de objetos con `incident_id`, `title`,
+            `component`, `status`, `similarity_score` (similitud coseno entre
+            0.0 y 1.0) y `snippet` (resumen de una línea del reporte, como
+            máximo 200 caracteres).
+
+        Errores:
+            `SEARCH_CONSULTA_VACIA` (422) si `query` está vacío o solo tiene
+            espacios; `SEARCH_LIMITE_INVALIDO` (422) si `limit` no es un entero
+            mayor o igual a 1; `SEARCH_ALMACEN_NO_DISPONIBLE` (503) si el índice
+            semántico no está configurado o no responde, incluida la falta de
+            `GEMINI_API_KEY` o un fallo de red/cuota; `CONFIG_DATABASE_URL_INVALIDA`
+            (422) si la configuración de la base es inválida y
+            `SEARCH_ERROR_INTERNO` (500) ante cualquier otro fallo inesperado.
+        """
+
+        def operacion() -> Dict[str, Any]:
+            resultados = servicio.obtener().search_similar_incidents(
+                query=query,
+                limit=limit,
+                only_open=only_open,
+            )
+            return {
+                "total": len(resultados),
+                "incidents": [asdict(resultado) for resultado in resultados],
+            }
+
+        return _ejecutar(
+            operacion, SEARCH_ERROR_INTERNO, "search_similar_incidents"
+        )
 
     @mcp.tool()
     def check_health() -> dict:

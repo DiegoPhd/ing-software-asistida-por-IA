@@ -352,15 +352,17 @@ def test_el_dockerignore_excluye_secretos_y_artefactos() -> None:
 
 
 def test_el_compose_define_db_y_api_con_arranque_ordenado() -> None:
-    """FR-014: base sana antes que la API, volumen nombrado y sin publicar la base."""
+    """FR-014: base sana antes que la API, volumen nombrado y puerto compartido."""
     compose = _leer("docker-compose.yml")
 
-    assert "postgres:16-alpine" in compose
+    # La imagen incorpora pgvector para el índice semántico (ADR-010) y la base
+    # se publica para que el MCP local use el mismo PostgreSQL que la API.
+    assert "pgvector/pgvector:pg16" in compose
     assert "pg_isready" in compose
     assert "condition: service_healthy" in compose
     assert "incidentops_pgdata" in compose
     assert "PGDATA" in compose
-    assert "5432:5432" not in compose
+    assert "5432:5432" in compose
     assert "api" in compose and "db" in compose
     assert "/health" in compose
     assert "urllib.request" in compose

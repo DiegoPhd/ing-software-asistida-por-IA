@@ -11,13 +11,15 @@ instancia, pero ninguno compone el repositorio ni el reloj por su cuenta.
 """
 
 import os
-from typing import Optional
+import threading
+from typing import Any, List, Optional
 
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.adapters.outbound.system_clock import SystemClock
 from src.application.ports import IncidentRepositoryPort
 from src.application.services import IncidentService
+from src.domain.models import IncidentStatus, SimilarIncidentMatch
 
 ESQUEMA_POSTGRESQL = "postgresql"
 ESQUEMA_SQLITE = "sqlite"
@@ -98,12 +100,102 @@ def create_repository(database_url: Optional[str] = None) -> IncidentRepositoryP
     raise _error_de_esquema(limpia)
 
 
+class _AlmacenSemanticoPerezoso:
+    """Proxy que construye el índice pgvector en su primera operación.
+
+    Diferir la construcción evita que `build_incident_service` abra conexiones
+    o ejecute DDL. Así `cli health` conserva su contrato de solo conectividad y
+    el arranque no depende de que PostgreSQL o la extensión `vector` estén
+    listos.
+    """
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+        self._instancia: Optional[Any] = None
+        self._cerrojo = threading.Lock()
+
+    def _obtener(self) -> Any:
+        if self._instancia is None:
+            with self._cerrojo:
+                if self._instancia is None:
+                    from src.adapters.outbound.pgvector_semantic_store import (
+                        PgVectorIncidentSemanticStore,
+                    )
+
+                    self._instancia = PgVectorIncidentSemanticStore(self._dsn)
+        return self._instancia
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: IncidentStatus,
+    ) -> None:
+        """Delega la indexación en el almacén real ya construido."""
+        self._obtener().index_incident(
+            incident_id=incident_id,
+            title=title,
+            raw_text=raw_text,
+            component=component,
+            status=status,
+        )
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: Optional[str] = None,
+        min_similarity: float = 0.45,
+    ) -> List[SimilarIncidentMatch]:
+        """Delega la búsqueda coseno en el almacén real ya construido."""
+        return self._obtener().search_similar(
+            query_text=query_text,
+            limit=limit,
+            only_open=only_open,
+            exclude_incident_id=exclude_incident_id,
+            min_similarity=min_similarity,
+        )
+
+
 def build_incident_service(database_url: Optional[str] = None) -> IncidentService:
-    """Ensambla el caso de uso con su persistencia y el reloj del sistema.
+    """Ensambla el caso de uso con persistencia, reloj y detección de duplicados.
 
     Es la única construcción de `IncidentService` del proyecto: REST, CLI y MCP
-    la comparten y ningún adaptador instancia el repositorio ni el reloj. El
-    adaptador MCP cachea la instancia durante la vida del proceso; los demás
-    canales construyen una por operación.
+    la comparten y ningún adaptador instancia el repositorio, el reloj ni el
+    índice semántico. Para PostgreSQL con `GEMINI_API_KEY` se inyectan el
+    almacén pgvector perezoso y el detector de LangGraph; en SQLite, memoria o
+    sin clave se inyecta el detector heurístico determinista. El adaptador MCP
+    cachea la instancia durante la vida del proceso; los demás canales
+    construyen una por operación.
     """
-    return IncidentService(create_repository(database_url), clock=SystemClock())
+    url = _leer_database_url(database_url)
+    repositorio = create_repository(url)
+    reloj = SystemClock()
+
+    clave_gemini = (os.getenv("GEMINI_API_KEY") or "").strip()
+    if isinstance(repositorio, PostgresIncidentRepository) and clave_gemini:
+        from src.adapters.outbound.langgraph_duplicate_detector import (
+            LangGraphDuplicateDetector,
+        )
+
+        almacen = _AlmacenSemanticoPerezoso((url or "").strip())
+        detector = LangGraphDuplicateDetector(almacen, repositorio)
+        return IncidentService(
+            repositorio,
+            clock=reloj,
+            semantic_store=almacen,
+            duplicate_detector=detector,
+        )
+
+    from src.adapters.outbound.langgraph_duplicate_detector import (
+        HeuristicDuplicateDetector,
+    )
+
+    return IncidentService(
+        repositorio,
+        clock=reloj,
+        duplicate_detector=HeuristicDuplicateDetector(repositorio),
+    )

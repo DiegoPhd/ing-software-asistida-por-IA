@@ -19,6 +19,7 @@ from src.adapters.inbound import mcp_server
 from src.adapters.inbound.mcp_server import create_server, mcp
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.services import IncidentService
+from src.domain.models import SimilarIncidentMatch
 from src.domain.triage_rules import classify_impact
 
 BASE = "2026-11-20T10:00:00"  # viernes, dentro de la ventana hábil
@@ -78,8 +79,8 @@ def _herramientas(servidor: MCPServer) -> List[Any]:
     return asyncio.run(listar())
 
 
-def test_expone_las_cinco_herramientas_con_docstrings_detallados() -> None:
-    """El servidor publica las cinco herramientas con descripción extensa."""
+def test_expone_las_seis_herramientas_con_docstrings_detallados() -> None:
+    """El servidor publica las seis herramientas con descripción extensa."""
     herramientas = _herramientas(_servidor())
 
     nombres = {herramienta.name for herramienta in herramientas}
@@ -88,6 +89,7 @@ def test_expone_las_cinco_herramientas_con_docstrings_detallados() -> None:
         "create_incident",
         "get_active_incidents_summary",
         "evaluate_incident_sla",
+        "search_similar_incidents",
         "check_health",
     }
 
@@ -106,6 +108,7 @@ def test_el_servidor_de_modulo_no_construye_el_servicio_al_importar() -> None:
         "create_incident",
         "get_active_incidents_summary",
         "evaluate_incident_sla",
+        "search_similar_incidents",
         "check_health",
     }
 
@@ -357,6 +360,118 @@ def test_salud_informa_base_caida_sin_lanzar() -> None:
     assert documento == {"status": "error", "database": "unavailable"}
 
 
+class _AlmacenSemanticoFalso:
+    """Doble del índice semántico que registra los argumentos de la búsqueda."""
+
+    def __init__(self, resultados: List[SimilarIncidentMatch], falla: bool = False):
+        self._resultados = resultados
+        self._falla = falla
+        self.llamadas: List[Dict[str, Any]] = []
+
+    def index_incident(
+        self,
+        incident_id: str,
+        title: str,
+        raw_text: str,
+        component: str,
+        status: Any,
+    ) -> None:
+        return None
+
+    def search_similar(
+        self,
+        query_text: str,
+        limit: int = 5,
+        only_open: bool = True,
+        exclude_incident_id: Any = None,
+        min_similarity: float = 0.45,
+    ) -> List[SimilarIncidentMatch]:
+        self.llamadas.append(
+            {
+                "query_text": query_text,
+                "limit": limit,
+                "only_open": only_open,
+            }
+        )
+        if self._falla:
+            raise RuntimeError("índice caído")
+        return list(self._resultados)[:limit]
+
+
+def test_busqueda_semantica_devuelve_los_matches() -> None:
+    """Dado un índice con coincidencias, Cuando se busca, Entonces se serializan."""
+    almacen = _AlmacenSemanticoFalso(
+        [
+            SimilarIncidentMatch(
+                incident_id="INC-A",
+                title="Pagos caídos",
+                component="payments-gateway",
+                status="OPEN",
+                similarity_score=0.87,
+                snippet="La pasarela de pagos está caída.",
+            )
+        ]
+    )
+    servidor = create_server(
+        IncidentService(SQLiteIncidentRepository(":memory:"), semantic_store=almacen)
+    )
+
+    documento = _llamar(
+        servidor,
+        "search_similar_incidents",
+        {"query": "  pasarela de pagos caída  ", "limit": 3, "only_open": False},
+    )
+
+    assert documento == {
+        "total": 1,
+        "incidents": [
+            {
+                "incident_id": "INC-A",
+                "title": "Pagos caídos",
+                "component": "payments-gateway",
+                "status": "OPEN",
+                "similarity_score": 0.87,
+                "snippet": "La pasarela de pagos está caída.",
+            }
+        ],
+    }
+    assert almacen.llamadas == [
+        {"query_text": "pasarela de pagos caída", "limit": 3, "only_open": False}
+    ]
+
+
+def test_busqueda_rechaza_consulta_vacia() -> None:
+    """Una consulta con solo espacios produce SEARCH_CONSULTA_VACIA (422)."""
+    servidor = create_server(
+        IncidentService(
+            SQLiteIncidentRepository(":memory:"),
+            semantic_store=_AlmacenSemanticoFalso([]),
+        )
+    )
+
+    with pytest.raises(ToolError) as info:
+        _llamar(servidor, "search_similar_incidents", {"query": "   "})
+
+    problema = _problema(info)
+    assert problema["code"] == "SEARCH_CONSULTA_VACIA"
+    assert problema["status"] == 422
+    assert problema["errors"][0]["field"] == "query"
+
+
+def test_busqueda_sin_almacen_devuelve_503() -> None:
+    """Sin índice semántico la herramienta publica SEARCH_ALMACEN_NO_DISPONIBLE."""
+    servidor = create_server(
+        IncidentService(SQLiteIncidentRepository(":memory:"))
+    )
+
+    with pytest.raises(ToolError) as info:
+        _llamar(servidor, "search_similar_incidents", {"query": "pagos"})
+
+    problema = _problema(info)
+    assert problema["code"] == "SEARCH_ALMACEN_NO_DISPONIBLE"
+    assert problema["status"] == 503
+
+
 def test_inyecta_el_caso_de_uso_recibido() -> None:
     """El servidor usa el servicio inyectado y no la fábrica."""
     falso = _ServicioFalso()
@@ -398,7 +513,7 @@ def test_stdout_permanece_limpio(capsys: "pytest.CaptureFixture[str]") -> None:
 
 
 def test_funciones_mcp_con_repositorio_en_memoria() -> None:
-    """Las cinco herramientas operan sobre IncidentService y SQLite en memoria.
+    """Las seis herramientas operan sobre IncidentService y SQLite en memoria.
 
     Dado un caso de uso compuesto explícitamente con `SQLiteIncidentRepository`
     en memoria y un reloj fijo, Cuando se invocan las herramientas sin fechas,

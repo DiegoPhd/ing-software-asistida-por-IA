@@ -12,9 +12,14 @@ import pytest
 
 from src.adapters.outbound.factory import (
     ConfigurationError,
+    _AlmacenSemanticoPerezoso,
     build_incident_service,
     create_repository,
     resolve_database_path,
+)
+from src.adapters.outbound.langgraph_duplicate_detector import (
+    HeuristicDuplicateDetector,
+    LangGraphDuplicateDetector,
 )
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
@@ -27,8 +32,10 @@ DSN_LOCAL_NO_ALCANZABLE = "postgresql://incidentops:clave@127.0.0.1:1/incidentop
 
 @pytest.fixture(autouse=True)
 def _sin_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Aísla cada prueba de la variable de entorno real."""
+    """Aísla cada prueba de las variables de entorno reales."""
     monkeypatch.delenv("DATABASE_URL", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
 
 
 def test_selecciona_adaptador_por_database_url(tmp_path: Path) -> None:
@@ -66,6 +73,40 @@ def test_la_fabrica_inyecta_el_reloj_y_el_repositorio(
     servicio = build_incident_service("sqlite:///:memory:")
 
     assert servicio.check_health() is True
+
+
+def test_sqlite_usa_el_detector_heuristico_sin_indice_semantico() -> None:
+    """Sin PostgreSQL no hay índice semántico, pero la detección sigue activa."""
+    servicio = build_incident_service("sqlite:///:memory:")
+
+    assert isinstance(servicio._duplicate_detector, HeuristicDuplicateDetector)
+    assert servicio._semantic_store is None
+
+
+def test_postgres_sin_clave_usa_el_detector_heuristico(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """La falta de `GEMINI_API_KEY` conserva el alta determinista."""
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert isinstance(servicio._duplicate_detector, HeuristicDuplicateDetector)
+    assert servicio._semantic_store is None
+
+
+def test_postgres_con_clave_usa_langgraph_y_almacen_perezoso(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Con clave se inyectan el grafo y un proxy que aún no abrió conexión."""
+    monkeypatch.setenv("GEMINI_API_KEY", "clave-de-prueba")
+
+    servicio = build_incident_service(DSN_LOCAL_NO_ALCANZABLE)
+
+    assert isinstance(servicio._duplicate_detector, LangGraphDuplicateDetector)
+    assert isinstance(servicio._semantic_store, _AlmacenSemanticoPerezoso)
+    # Construir el servicio no ejecuta DDL ni abre conexiones.
+    assert servicio._semantic_store._instancia is None
+    assert servicio.check_health() is False
+    assert servicio._semantic_store._instancia is None
 
 
 @pytest.mark.parametrize(

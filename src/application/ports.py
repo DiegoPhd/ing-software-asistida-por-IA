@@ -97,7 +97,7 @@ class IncidentSemanticSearchPort(Protocol):
 
 @runtime_checkable
 class DuplicateDetectorPort(Protocol):
-    """Detector de duplicados abiertos sobre el índice semántico."""
+    """Detector de duplicados abiertos, semántico o determinista."""
 
     def detect_open_duplicates(
         self,
@@ -105,11 +105,16 @@ class DuplicateDetectorPort(Protocol):
         title: str,
         raw_text: str,
         duplicate_group_key: str,
+        *,
+        incident: Optional[Incident] = None,
     ) -> DuplicateDetectionResult:
         """Evalúa si el incidente entrante duplica a otro incidente abierto.
 
         El resultado es informativo: nunca modifica, fusiona ni reasigna el
         incidente previo. La estrategia y la justificación quedan auditadas en
-        el propio resultado.
+        el propio resultado. `incident` es el contexto completo del alta; los
+        detectores deterministas lo usan para reproducir la regla estructural
+        exacta (componente, severidad y `created_at`) sin reconstruir el
+        incidente a partir de aproximaciones.
         """
         ...

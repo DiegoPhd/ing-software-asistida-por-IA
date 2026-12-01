@@ -8,6 +8,7 @@ from src.application.ports import (
 )
 from src.domain.models import (
     DuplicateDetectionResult,
+    Incident,
     IncidentStatus,
     SimilarIncidentMatch,
 )
@@ -42,6 +43,8 @@ class _DobleCompleto:
         title: str,
         raw_text: str,
         duplicate_group_key: str,
+        *,
+        incident: Optional[Incident] = None,
     ) -> DuplicateDetectionResult:
         return DuplicateDetectionResult(
             is_duplicate=False,
