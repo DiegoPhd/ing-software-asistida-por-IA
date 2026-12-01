@@ -1,12 +1,12 @@
-# Despliegue de referencia de IncidentOps (ADR-008): una base PostgreSQL
-# dedicada y una API, con arranque ordenado, volumen nombrado y healthchecks.
+# Despliegue de referencia de IncidentOps (ADR-008): una base PostgreSQL con
+# pgvector y una API, con arranque ordenado, volumen nombrado y healthchecks.
 # `docker compose up -d --build --wait` deja ambos servicios sanos.
 
 name: incidentops
 
 services:
   db:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-incidentops}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-incidentops_local}
@@ -23,7 +23,10 @@ services:
       timeout: 3s
       retries: 12
     restart: unless-stopped
-    # La base no se publica al host: solo es alcanzable desde la red de Compose.
+    # La base se publica en localhost para que el servidor MCP local
+    # (`uv run ... mcp_server`) use el mismo PostgreSQL que la API.
+    ports:
+      - "5432:5432"
 
   api:
     build:
@@ -31,6 +34,9 @@ services:
       dockerfile: Dockerfile
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-incidentops}:${POSTGRES_PASSWORD:-incidentops_local}@db:5432/${POSTGRES_DB:-incidentops}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-}
     depends_on:
       db:
         condition: service_healthy
