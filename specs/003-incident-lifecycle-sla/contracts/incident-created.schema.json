@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://incidentops.local/contracts/incident-created.schema.json",
-  "title": "Incidente registrado y aviso de duplicados",
-  "description": "Documento canónico del alta, compartido por POST /api/v1/incidents y el comando create.",
+  "title": "Incidente registrado, aviso de duplicados y triaje aplicado",
+  "description": "Documento canónico del alta, compartido por POST /api/v1/incidents, el comando create y la herramienta MCP create_incident. Desde H006 incluye la estrategia de triaje y el contexto histórico como campos aditivos no persistidos.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -16,7 +16,9 @@
     "resolved_at",
     "duplicate_group_key",
     "is_duplicate",
-    "duplicate_of"
+    "duplicate_of",
+    "triage_strategy",
+    "similar_incident_ids"
   ],
   "properties": {
     "incident_id": {
@@ -76,6 +78,18 @@
       "items": { "type": "string", "minLength": 1 },
       "uniqueItems": true,
       "description": "Equivalentes previos, de más antiguo a más reciente, desempate por identificador ascendente."
+    },
+    "triage_strategy": {
+      "type": "string",
+      "enum": ["langgraph_agent", "heuristic_fallback", "heuristic"],
+      "description": "Estrategia del triaje que clasificó el alta. Las operaciones publicadas informan langgraph_agent o heuristic_fallback; heuristic es el valor heredado del camino determinista directo. No se persiste."
+    },
+    "similar_incident_ids": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1, "maxLength": 64 },
+      "maxItems": 3,
+      "uniqueItems": true,
+      "description": "Incidentes registrados usados como contexto por el triaje, de mayor a menor similitud, sin el propio incidente. No decide duplicate_group_key ni is_duplicate y no se persiste."
     }
   },
   "allOf": [

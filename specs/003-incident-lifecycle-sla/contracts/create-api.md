@@ -36,9 +36,17 @@ igual que un campo desconocido en el cuerpo.
   "resolved_at": null,
   "duplicate_group_key": "INC-3001",
   "is_duplicate": true,
-  "duplicate_of": ["INC-3001"]
+  "duplicate_of": ["INC-3001"],
+  "triage_strategy": "langgraph_agent",
+  "similar_incident_ids": ["INC-3001"]
 }
 ```
+
+Desde H006 el documento incluye además `triage_strategy` y `similar_incident_ids`
+([delta de H006](../../006-langgraph-triage-agent/contracts/creation-delta.md)). Son aditivos y no
+se persisten: se recalculan en cada alta y no alteran `duplicate_group_key`, `is_duplicate` ni
+`duplicate_of`. Sin credencial del proveedor o con el proveedor caído, `triage_strategy` es
+`heuristic_fallback` y el resto del documento no cambia.
 
 Se responde `201` tanto si hay duplicados como si no. El aviso es informativo: no fusiona ni modifica
 incidentes existentes.
@@ -73,7 +81,11 @@ curl -X POST http://127.0.0.1:8000/api/v1/incidents \
 ## Reglas de paridad
 
 - La CLI `create` produce el mismo documento JSON para la misma entrada y el mismo `created_at`.
+- La herramienta MCP `create_incident` produce los mismos valores de negocio; sólo cambia el sobre
+  del canal.
 - `is_duplicate` es verdadero si y sólo si `duplicate_of` no está vacío, y
   `duplicate_group_key` es nula si y sólo si `duplicate_of` está vacío.
 - `duplicate_of` se ordena de más antiguo a más reciente, con desempate por identificador ascendente,
   y sólo contiene equivalentes previos.
+- `triage_strategy` y `similar_incident_ids` son obligatorios y aditivos desde H006. No participan
+  en la detección de duplicados, no se persisten y no añaden columnas ni escrituras.
