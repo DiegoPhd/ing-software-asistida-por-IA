@@ -8,16 +8,12 @@
         "uv",
         "run",
         "--no-sync",
+        "--env-file",
+        ".env",
         "python",
         "-m",
         "src.adapters.inbound.mcp_server",
       ],
-      "environment": {
-        "DATABASE_URL": "{env:DATABASE_URL}",
-        "GEMINI_API_KEY": "{env:GEMINI_API_KEY}",
-        "GEMINI_MODEL": "{env:GEMINI_MODEL}",
-        "GEMINI_EMBEDDING_MODEL": "{env:GEMINI_EMBEDDING_MODEL}",
-      },
     },
   },
 }
