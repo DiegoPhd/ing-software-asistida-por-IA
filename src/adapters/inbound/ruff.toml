@@ -21,3 +21,4 @@ extend = "../../../pyproject.toml"
 "src.sla_calculator" = { msg = "El legado src/sla_calculator.py se retiró; usa src.domain.sla_calculator." }
 "src.incident_repository" = { msg = "El legado src/incident_repository.py se retiró; usa el puerto de aplicación." }
 "src.adapters.inbound.api" = { msg = "El CLI no puede depender del adaptador HTTP; comparte summary_contract." }
+"mlflow" = { msg = "El inbound no puede depender de MLflow; el arnés de evaluación vive en evals/." }

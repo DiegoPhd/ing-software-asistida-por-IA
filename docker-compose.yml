@@ -1,6 +1,8 @@
 # Despliegue de referencia de IncidentOps (ADR-008): una base PostgreSQL con
 # pgvector y una API, con arranque ordenado, volumen nombrado y healthchecks.
 # `docker compose up -d --build --wait` deja ambos servicios sanos.
+# El entorno de evaluación de la Semana 4 (`db-eval` y `mlflow`) vive bajo
+# `profiles: ["eval"]`: no arranca con el comando anterior.
 
 name: incidentops
 
@@ -60,6 +62,69 @@ services:
     deploy:
       replicas: 1
 
+  # Entorno de evaluación (Semana 4): base dedicada en 5433 y servidor MLflow.
+  # Solo arrancan con `--profile eval`, así que `docker compose up -d --build
+  # --wait` y tools/verify_runtime.py siguen viendo solo `db` y `api`.
+  db-eval:
+    image: pgvector/pgvector:pg16
+    container_name: incidentops-db-eval
+    profiles: ["eval"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-incidentops}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-incidentops}
+      POSTGRES_DB: incidentops_eval
+    volumes:
+      - postgres_eval_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-incidentops} -d incidentops_eval"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.18.0
+    container_name: incidentops-mlflow
+    profiles: ["eval"]
+    # La imagen no declara ENTRYPOINT: se invoca el binario explícitamente.
+    # --workers 1 evita escrituras concurrentes sobre el backend SQLite.
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+      - --backend-store-uri
+      - sqlite:////mlflow/mlflow.db
+      - --serve-artifacts
+      - --artifacts-destination
+      - /mlflow/artifacts
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://localhost:5000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+
 volumes:
   incidentops_pgdata:
     name: incidentops_pgdata
+  postgres_eval_data:
+  mlflow_data:

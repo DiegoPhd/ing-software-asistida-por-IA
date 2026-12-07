@@ -21,7 +21,6 @@ from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifi
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.services import IncidentService
 from src.domain.models import SimilarIncidentMatch
-from src.domain.triage_rules import classify_impact
 
 BASE = "2026-11-20T10:00:00"  # viernes, dentro de la ventana hábil
 TEXTO_P0 = "Pasarela de pagos caída: ningún comercio puede cobrar con tarjeta."

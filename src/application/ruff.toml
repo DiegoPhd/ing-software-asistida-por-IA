@@ -19,3 +19,4 @@ extend = "../../pyproject.toml"
 "langchain_google_genai" = { msg = "La aplicación no puede depender de proveedores LLM." }
 "pgvector" = { msg = "La aplicación no puede depender de extensiones vectoriales de BD." }
 "os" = { msg = "La aplicación no puede consultar el entorno; la composición decide por ella." }
+"mlflow" = { msg = "La aplicación no puede depender de MLflow ni del código de evaluación de evals/." }
