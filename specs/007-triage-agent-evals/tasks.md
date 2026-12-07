@@ -45,10 +45,10 @@ escenario para la trazabilidad.
 **Propósito**: congelar el alcance antes de escribir artefactos: sin dependencias nuevas y con la
 suite aislada del proveedor y de PostgreSQL.
 
-- [ ] T001 Verificar el alcance ejecutando `uv sync --frozen` y `git status --short`: `src/`,
+- [X] T001 Verificar el alcance ejecutando `uv sync --frozen` y `git status --short`: `src/`,
       `pyproject.toml` y `uv.lock` deben quedar sin cambios y `uv.lock` no debe regenerarse (FR-022,
       D1/D14 de `research.md`). Si el lock cambiara, detenerse y justificarlo antes de continuar.
-- [ ] T002 [P] Verificar en `tests/conftest.py` que la fixture autouse `entorno_offline` (de función)
+- [X] T002 [P] Verificar en `tests/conftest.py` que la fixture autouse `entorno_offline` (de función)
       elimina `GEMINI_API_KEY`, `GEMINI_MODEL`, `GEMINI_EMBEDDING_MODEL`, `GEMINI_JUDGE_MODEL`,
       `EVAL_DATABASE_URL` y `MLFLOW_TRACKING_URI`, y fija `DATABASE_URL=sqlite:///:memory:`
       (FR-024, plan §Pruebas). Si falta alguna variable, añadirla en el mismo archivo sin cambiar el
@@ -63,7 +63,7 @@ dataset, ni scorers ejecutables, ni comparación.
 
 **⚠️ CRÍTICO**: ninguna historia puede empezar hasta completar T003 y T004.
 
-- [ ] T003 [P] Crear `evals/datasets/triage_golden.json` como lista de exactamente diez objetos con
+- [X] T003 [P] Crear `evals/datasets/triage_golden.json` como lista de exactamente diez objetos con
       `TRIAGE-01`…`TRIAGE-10`; cada uno con `data-model.md` §1 `Caso del golden.case_id` (único y con
       patrón `TRIAGE-01`…`TRIAGE-10`), `Caso del golden.category`,
       `Caso del golden.inputs.incident_id` (igual a `case_id`),
@@ -76,7 +76,7 @@ dataset, ni scorers ejecutables, ni comparación.
       `TRIAGE-04` con `otros`; `TRIAGE-10` con `Platform-SRE` y nota de limitación del catálogo
       (sin componente de Ingress). Respetar `contracts/golden.schema.json` (`additionalProperties:
       false`). Ningún caso se persiste en base alguna (FR-001/FR-004, D2/D3 de `research.md`).
-- [ ] T004 Rellenar en `evals/datasets/triage_golden.json` el `raw_text` de `TRIAGE-01`…`TRIAGE-07`
+- [X] T004 Rellenar en `evals/datasets/triage_golden.json` el `raw_text` de `TRIAGE-01`…`TRIAGE-07`
       copiado **literalmente** de `data/sample_incidents.json` para `INC-1001`, `INC-1002`,
       `INC-1003`, `INC-1004`, `INC-1005`, `INC-1007` e `INC-1010`, y el de `TRIAGE-08`, `TRIAGE-09` y
       `TRIAGE-10`: dos paráfrasis de caída total de cobros que `classify_impact` no reconoce como
@@ -97,14 +97,14 @@ y rationale legible.
 **Independent Test**: `uv run pytest tests/test_week4_triage_evals.py::test_bdd_e02_los_scorers_de_severidad_y_equipo_publican_yes_o_no -v`
 en verde, sin clave ni red, para un caso coincidente y otro discrepante.
 
-- [ ] T005 [US2] Implementar `severity_exact_match(outputs, expectations)` en
+- [X] T005 [US2] Implementar `severity_exact_match(outputs, expectations)` en
       `evals/scorers/triage_scorers.py` decorado con `@scorer`: compara sólo
       `outputs["severity"]` con `expectations["severity"]`, normaliza ambos a cadena recortada,
       tolera claves ausentes o vacías devolviendo `"no"` y publica `data-model.md` §4
       `Feedback.name` (derivado del nombre del scorer), `Feedback.value` (`"yes"`/`"no"`),
       `Feedback.rationale` citando el valor esperado y el observado, y `Feedback.error = null`;
       nunca lanza excepción (FR-005, D5; `contracts/scorers.md` §2.1).
-- [ ] T006 [US2] Implementar `team_exact_match(outputs, expectations)` en
+- [X] T006 [US2] Implementar `team_exact_match(outputs, expectations)` en
       `evals/scorers/triage_scorers.py` con la misma forma y tolerancia: compara sólo
       `outputs["recommended_team"]` con `expectations["recommended_team"]`, sin derivar el equipo del
       componente ni consultar `COMPONENT_TEAM`, y publica `data-model.md` §4 `Feedback.value` y
@@ -123,7 +123,7 @@ contabilice como acierto.
 **Independent Test**: `uv run pytest tests/test_week4_triage_evals.py::test_bdd_e03_el_contrato_y_la_estrategia_rechazan_valores_invalidos -v`
 en verde con `P4`, un equipo fuera del catálogo, una estrategia distinta y `heuristic_fallback`.
 
-- [ ] T007 [US3] Implementar `domain_contract_and_strategy(outputs, expectations)` en
+- [X] T007 [US3] Implementar `domain_contract_and_strategy(outputs, expectations)` en
       `evals/scorers/triage_scorers.py`: validar en este orden y acumulando motivos
       `outputs["severity"] in get_args(SeverityLevel)`,
       `outputs["recommended_team"] in get_args(Team)`, `outputs["strategy"] != ESTRATEGIA_RESPALDO`
@@ -146,7 +146,7 @@ coherencia y suficiencia sin abrir red al construirse.
 **Independent Test**: `uv run pytest tests/test_week4_triage_evals.py::test_bdd_e04_el_juez_de_justificacion_se_construye_offline -v`
 en verde sin `GEMINI_API_KEY`, y `test_construir_scorers_omite_solo_el_juez_con_skip_judge` en verde.
 
-- [ ] T008 [US4] Implementar `build_triage_rationale_judge(judge_model=None)` en
+- [X] T008 [US4] Implementar `build_triage_rationale_judge(judge_model=None)` en
       `evals/scorers/triage_scorers.py` con `make_judge`: nombre `triage_rationale_quality`, modelo
       resuelto por `resolve_judge_model()` importado de `evals/scorers/dedup_scorers.py` y prefijo
       `gemini:/` (default `gemini-3.5-flash-lite`, jamás un modelo 2.5), tipo de veredicto
@@ -154,7 +154,7 @@ en verde sin `GEMINI_API_KEY`, y `test_construir_scorers_omite_solo_el_juez_con_
       que use **sólo** `{{ inputs }}`, `{{ outputs }}` y `{{ expectations }}` con los cuatro
       criterios de `contracts/scorers.md` §3.2. La construcción no exige clave ni red (FR-008 a
       FR-010, D7/D8).
-- [ ] T009 [US4] Reexportar `severity_exact_match`, `team_exact_match`,
+- [X] T009 [US4] Reexportar `severity_exact_match`, `team_exact_match`,
       `domain_contract_and_strategy`, `build_triage_rationale_judge` y `resolve_judge_model` desde
       `evals/scorers/__init__.py`, actualizando `__all__` **sin** eliminar ni renombrar los símbolos
       de duplicados (`duplicate_decision_exact`, `short_circuit_strategy`,
@@ -175,7 +175,7 @@ preparando `db-eval` una sola vez y publicando una tabla comparativa.
 en verde con MLflow y almacén falsos, y `uv run --env-file .env python -m evals.run_triage_eval --skip-judge`
 con dos corridas y tres métricas por corrida.
 
-- [ ] T010 [US1] Crear `evals/run_triage_eval.py` con la cabecera del módulo, las importaciones y las
+- [X] T010 [US1] Crear `evals/run_triage_eval.py` con la cabecera del módulo, las importaciones y las
       constantes `TRIAGE_DATASET_PATH` (`evals/datasets/triage_golden.json`), `EXPERIMENT_NAME`
       (`incidentops-triage-evals`), `DEFAULT_TRACKING_URI` (`http://localhost:5000`),
       `RUN_BASELINE` (`triage_rules_baseline`), `RUN_AGENT` (`triage_langgraph_agent`) y
@@ -183,7 +183,7 @@ con dos corridas y tres métricas por corrida.
       vacía, objetos con `inputs` y `expectations` como diccionarios, y devuelva filas con **sólo**
       esas dos claves (ni `case_id` ni `category`), fallando con `ValueError` accionable ante JSON
       corrupto o vacío (FR-011, D4).
-- [ ] T011 [US1] Implementar en `evals/run_triage_eval.py` la variable de módulo `_CLASIFICADOR`,
+- [X] T011 [US1] Implementar en `evals/run_triage_eval.py` la variable de módulo `_CLASIFICADOR`,
       `_usar_clasificador(clasificador)` y `predict_fn(incident_id, raw_text)` que devuelva
       exactamente los seis campos de `data-model.md` §3: `Triaje evaluado.severity`,
       `Triaje evaluado.recommended_team`, `Triaje evaluado.component`,
@@ -192,18 +192,18 @@ con dos corridas y tres métricas por corrida.
       `duplicate_group_key` ni campos de transporte; lanzar `RuntimeError` accionable si no hay
       clasificador activo. La función es de sólo lectura: no persiste, no indexa y no decide
       duplicados (FR-012, D9).
-- [ ] T012 [US1] Implementar `_construir_scorers(skip_judge)` en `evals/run_triage_eval.py`: con
+- [X] T012 [US1] Implementar `_construir_scorers(skip_judge)` en `evals/run_triage_eval.py`: con
       `True` devuelve sólo los tres deterministas; con `False` añade
       `build_triage_rationale_judge()`. Debe importar desde `evals.scorers` (T009) y no invocar al
       proveedor en la construcción (FR-017, D7).
-- [ ] T013 [US1] Implementar en `evals/run_triage_eval.py` los auxiliares
+- [X] T013 [US1] Implementar en `evals/run_triage_eval.py` los auxiliares
       `_metricas_mean(resultado)` (normaliza a `float` las métricas `*/mean`),
       `_ejecutar_corrida(nombre, parametros, dataset, scorers)` (bloque `mlflow.start_run` con
       `run_name` y `log_params`) y `_imprimir_comparativa(resultados)`: cabecera con el tracking y el
       experimento, tabla con una columna por corrida, `--` para una métrica ausente y aviso por
       `stderr` si no hay ninguna `*/mean`; nunca imprime la clave ni el DSN (FR-018/FR-019, D10;
       `contracts/runner-cli.md` §5).
-- [ ] T014 [US1] Implementar `main(argv=None)` en `evals/run_triage_eval.py`: `argparse` con
+- [X] T014 [US1] Implementar `main(argv=None)` en `evals/run_triage_eval.py`: `argparse` con
       `--skip-judge`; resolver el tracking desde `MLFLOW_TRACKING_URI` o el default y fijar el
       experimento; salir con `2` si falta `GEMINI_API_KEY` o `resolve_eval_database_url()` es
       inválido **antes** de tocar la base; llamar a `prepare_eval_environment()` **una sola vez**;
@@ -229,18 +229,18 @@ exactamente la salida histórica de duplicados.
 **Independent Test**: `uv run pytest tests/test_week4_triage_evals.py::test_render_experiment_markdown_muestra_los_campos_de_triaje -v`
 y `uv run pytest tests/test_week4_dedup_evals.py -v` en verde.
 
-- [ ] T015 [P] [US5] Añadir en `evals/inspect_eval.py` la detección por claves `_es_triaje(salidas,
+- [X] T015 [P] [US5] Añadir en `evals/inspect_eval.py` la detección por claves `_es_triaje(salidas,
       expectativas)` (`severity`/`recommended_team` frente a `is_duplicate`/`duplicate_of`), sin
       mirar el nombre del experimento y sin modificar la rama de duplicados de `_detalle_caso`
       (FR-020, D12; `contracts/inspector-report.md` §2). Puede desarrollarse en paralelo con la fase
       del runner porque es otro archivo.
-- [ ] T016 [US5] Extender `_linea_sistema`, `_linea_expectativas` y `_detalle_caso` en
+- [X] T016 [US5] Extender `_linea_sistema`, `_linea_expectativas` y `_detalle_caso` en
       `evals/inspect_eval.py` para el caso de triaje: publicar `data-model.md` §3
       `Triaje evaluado.severity`, `.recommended_team`, `.component`, `.strategy` y
       `.similar_incident_ids`, añadir `rationale` si existe, y conservar el bloque de feedback con
       nombre, valor/error y rationale; en duplicados mantener `is_duplicate`, `duplicate_of`,
       `strategy` y `candidate_ids` con el mismo texto y orden (`data-model.md` §6; FR-020/FR-021).
-- [ ] T017 [US5] Revisar en `evals/inspect_eval.py` que `render_experiment_markdown` sigue siendo
+- [X] T017 [US5] Revisar en `evals/inspect_eval.py` que `render_experiment_markdown` sigue siendo
       una función pura que recibe diccionarios normalizados, que `load_cases` mantiene la agrupación
       por `mlflow.eval.requestId` y que la cabecera, la tabla de corridas y la comparativa `*/mean`
       no cambian; comparar la rama de duplicados con `git diff` para confirmar que no se renombró,
@@ -257,42 +257,42 @@ el de duplicados conserva su estructura.
 Gemini, red, Docker, PostgreSQL ni servidor de MLflow (FR-024/FR-025). Se ejecutan al final de la
 cadena por indicación explícita; la etiqueta de cada tarea conserva la historia a la que sirve.
 
-- [ ] T018 Crear en `tests/test_week4_triage_evals.py` los dobles y ayudantes compartidos:
+- [X] T018 Crear en `tests/test_week4_triage_evals.py` los dobles y ayudantes compartidos:
       `_golden()` (lee `evals/datasets/triage_golden.json`), `_reportes_de_muestra()` (lee
       `data/sample_incidents.json`), `_RunFalso`, `_AlmacenSemanticoFalso` y
       `_instalar_mlflow_falso(monkeypatch)` que intercepta `evaluate`, `set_experiment`,
       `set_tracking_uri` y `start_run` para registrar nombres de corrida, parámetros y número de
       casos. Deben restaurarse solos al terminar cada prueba (plan §Plan de pruebas offline, D13).
-- [ ] T019 [US1] Escribir `test_bdd_e01_el_golden_de_triaje_cubre_severidades_y_equipos` en
+- [X] T019 [US1] Escribir `test_bdd_e01_el_golden_de_triaje_cubre_severidades_y_equipos` en
       `tests/test_week4_triage_evals.py` (docstring con el título de E-01): diez casos únicos,
       `inputs.incident_id == case_id`, severidades `P0`–`P3`, los cinco equipos, los siete
       `raw_text` idénticos a `data/sample_incidents.json` y los tres sintéticos ausentes de él
       (E-01; FR-001 a FR-004).
-- [ ] T020 [US2] Escribir `test_bdd_e02_los_scorers_de_severidad_y_equipo_publican_yes_o_no` en
+- [X] T020 [US2] Escribir `test_bdd_e02_los_scorers_de_severidad_y_equipo_publican_yes_o_no` en
       `tests/test_week4_triage_evals.py`: con `@pytest.mark.parametrize`, una severidad discrepante
       da `severity_exact_match = no` y `team_exact_match = yes`, y una de equipo discrepante al
       revés, siempre con rationale no vacío (E-02; FR-005/FR-006).
-- [ ] T021 [US3] Escribir `test_bdd_e03_el_contrato_y_la_estrategia_rechazan_valores_invalidos` en
+- [X] T021 [US3] Escribir `test_bdd_e03_el_contrato_y_la_estrategia_rechazan_valores_invalidos` en
       `tests/test_week4_triage_evals.py`: `P0`/equipo válido/`langgraph_agent` da `yes`; `P4`, un
       equipo fuera del catálogo, una estrategia distinta y `heuristic_fallback` (incluso esperado en
       el golden) dan `no` con el motivo (E-03; FR-007).
-- [ ] T022 [US4] Escribir `test_bdd_e04_el_juez_de_justificacion_se_construye_offline` en
+- [X] T022 [US4] Escribir `test_bdd_e04_el_juez_de_justificacion_se_construye_offline` en
       `tests/test_week4_triage_evals.py`: sin `GEMINI_API_KEY`, `juez.model_dump()` publica modelo
       `gemini:/gemini-3.5-flash-lite`, veredicto `yes`/`no`, `generate_rationale_first=True`,
       `aggregations=["mean"]` y una plantilla que sólo referencia `{{ inputs }}`, `{{ outputs }}` y
       `{{ expectations }}` (E-04; FR-008 a FR-010).
-- [ ] T023 [US1] Escribir `test_bdd_e05_las_dos_corridas_de_triaje_se_registran_sobre_db_eval` en
+- [X] T023 [US1] Escribir `test_bdd_e05_las_dos_corridas_de_triaje_se_registran_sobre_db_eval` en
       `tests/test_week4_triage_evals.py`: con `monkeypatch` de `GEMINI_API_KEY`, `EVAL_DATABASE_URL`,
       `DATABASE_URL`, `prepare_eval_environment` (contador de una sola llamada) y el MLflow falso,
       `main([])` registra `triage_rules_baseline` y `triage_langgraph_agent` con diez casos,
       `dataset`, `judge`, `engine`, `classifier` y, sólo en la agéntica, `candidate_limit=3` y
       `min_similarity=0.45`; la base publica `heuristic_fallback`; los bytes de `src/` son idénticos
       antes y después (E-05; FR-011 a FR-019).
-- [ ] T024 [US4] Escribir `test_construir_scorers_omite_solo_el_juez_con_skip_judge` en
+- [X] T024 [US4] Escribir `test_construir_scorers_omite_solo_el_juez_con_skip_judge` en
       `tests/test_week4_triage_evals.py`: `_construir_scorers(True)` devuelve exactamente los tres
       deterministas y `_construir_scorers(False)` añade el juez, sin invocar al proveedor (FR-017;
       spec US4 escenario 2).
-- [ ] T025 [US5] Escribir `test_render_experiment_markdown_muestra_los_campos_de_triaje` en
+- [X] T025 [US5] Escribir `test_render_experiment_markdown_muestra_los_campos_de_triaje` en
       `tests/test_week4_triage_evals.py`: el Markdown de triaje incluye severidad, equipo,
       componente, estrategia, similares, expectativa y feedback, y el de duplicados conserva
       `is_duplicate`, `duplicate_of`, `strategy` y `candidate_ids` con su formato anterior (FR-020;
@@ -305,7 +305,7 @@ Docker, PostgreSQL ni MLflow.
 
 ## Fase 9: Higiene del artefacto generado
 
-- [ ] T026 [P] Confirmar en `.gitignore` las entradas `evals/triage_report.md` y `evals/reports/`
+- [X] T026 [P] Confirmar en `.gitignore` las entradas `evals/triage_report.md` y `evals/reports/`
       (añadirlas si faltan) y comprobar con `git status --short` que ningún informe generado queda
       versionado (FR-021, D14).
 
@@ -313,16 +313,16 @@ Docker, PostgreSQL ni MLflow.
 
 ## Fase 10: Validación estática y de suite
 
-- [ ] T027 Ejecutar `uv run ruff check src/ evals/ tests/` y corregir cualquier hallazgo en
+- [X] T027 Ejecutar `uv run ruff check src/ evals/ tests/` y corregir cualquier hallazgo en
       `evals/` o `tests/`; no se permite tocar `src/` para silenciar un aviso y `mlflow` debe seguir
       prohibido en `src/domain/`, `src/application/` y `src/adapters/inbound/` (Constitución §VI;
       FR-022).
-- [ ] T028 Ejecutar `uv run pytest tests/test_week4_triage_evals.py -v` sin `GEMINI_API_KEY`, sin
+- [X] T028 Ejecutar `uv run pytest tests/test_week4_triage_evals.py -v` sin `GEMINI_API_KEY`, sin
       red, sin Docker, sin PostgreSQL y sin servidor de MLflow: los cinco escenarios y las dos
       pruebas complementarias deben pasar (FR-024/FR-025).
-- [ ] T029 Ejecutar `uv run pytest -q` completo, incluida `tests/test_week4_dedup_evals.py`, y
+- [X] T029 Ejecutar `uv run pytest -q` completo, incluida `tests/test_week4_dedup_evals.py`, y
       confirmar que no hay estado compartido ni regresiones en la suite histórica.
-- [ ] T030 Ejecutar `uv sync --frozen` y `git status --short`: `pyproject.toml` y `uv.lock` sin
+- [X] T030 Ejecutar `uv sync --frozen` y `git status --short`: `pyproject.toml` y `uv.lock` sin
       cambios, `src/` sin modificaciones y `evals/triage_report.md` ausente del control de
       versiones (FR-022, D14).
 
@@ -333,32 +333,32 @@ Docker, PostgreSQL ni MLflow.
 **Propósito**: producir la evidencia reproducible del experimento con el runtime de evaluación. No
 se ejecuta en la suite offline ni en CI.
 
-- [ ] T031 Levantar el entorno de evaluación con `docker compose --profile eval up -d --wait`
+- [X] T031 Levantar el entorno de evaluación con `docker compose --profile eval up -d --wait`
       (`docker-compose.yml`) y comprobar que `db-eval` escucha en `5433` con la base
       `incidentops_eval` y `mlflow` en `5000`; el perfil por defecto debe seguir levantando sólo
       `db` y `api` (FR-013/FR-014).
-- [ ] T032 Validar la conectividad y la siembra con `uv run --env-file .env python -m evals.seed_corpus`
+- [X] T032 Validar la conectividad y la siembra con `uv run --env-file .env python -m evals.seed_corpus`
       (`evals/seed_corpus.py`): ocho IDs en `stdout` y `8 incidentes sembrados e indexados.` en
       `stderr`, sin escribir en la base operativa (FR-014/FR-023).
-- [ ] T033 Ejecutar `uv run --env-file .env python -m evals.run_triage_eval --skip-judge`
+- [X] T033 Ejecutar `uv run --env-file .env python -m evals.run_triage_eval --skip-judge`
       (`evals/run_triage_eval.py`): código `0`, las dos corridas en `incidentops-triage-evals`, tabla
       con las tres métricas deterministas, `judge="skipped"`, y `domain_contract_and_strategy/mean`
       de la línea base en `0.000` (FR-017, quickstart §5).
-- [ ] T034 Ejecutar `uv run --env-file .env python -m evals.run_triage_eval`
+- [X] T034 Ejecutar `uv run --env-file .env python -m evals.run_triage_eval`
       (`evals/run_triage_eval.py`): código `0`, cuarta métrica `triage_rationale_quality/mean`,
       `judge=gemini:/gemini-3.5-flash-lite` y `candidate_limit`/`min_similarity` sólo en la corrida
       agéntica (FR-018/FR-019, quickstart §6).
-- [ ] T035 Generar el informe con
+- [X] T035 Generar el informe con
       `uv run --env-file .env python -m evals.inspect_eval --experiment incidentops-triage-evals --output evals/triage_report.md`
       (`evals/inspect_eval.py`): comparativa `*/mean` y detalle por caso con severidad, equipo,
       componente, estrategia, similares, rationale, esperado, notas y feedback; verificar que
       `evals/triage_report.md` sigue ignorado (FR-020/FR-021, quickstart §7).
-- [ ] T036 Regenerar el informe histórico con
+- [X] T036 Regenerar el informe histórico con
       `uv run --env-file .env python -m evals.inspect_eval --experiment incidentops-dedup-evals --output evals/dedup_report.md`
       (`evals/inspect_eval.py`) y comparar estructura y campos con la versión anterior: mismos
       `is_duplicate`, `duplicate_of`, `strategy`, `candidate_ids`, mismo orden y mismo texto
       (FR-020; spec US5 escenario 2).
-- [ ] T037 Registrar la calibración humana en `EVALS_LOG.md`: fecha `2026-12-07`, modelo del juez,
+- [X] T037 Registrar la calibración humana en `EVALS_LOG.md`: fecha `2026-12-07`, modelo del juez,
       golden `evals/datasets/triage_golden.json`, las cuatro métricas de ambas corridas y la muestra
       revisada con su acuerdo; si casi todos los veredictos son `yes`, anotar el Kappa de Cohen y la
       limitación (Constitución §X, quickstart §8, plan §Criterios de Cierre).

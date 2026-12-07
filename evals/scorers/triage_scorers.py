@@ -77,8 +77,8 @@ def severity_exact_match(outputs: dict, expectations: dict) -> Feedback:
     Tolera claves ausentes para informar un fallo con rationale en lugar de
     convertirlo en un `SCORER_ERROR` de MLflow.
     """
-    esperada = str(expectations.get("severity") or "")
-    obtenida = str(outputs.get("severity") or "")
+    esperada = str(expectations.get("severity") or "").strip()
+    obtenida = str(outputs.get("severity") or "").strip()
     if esperada and obtenida == esperada:
         return Feedback(
             value="yes",
@@ -96,8 +96,8 @@ def severity_exact_match(outputs: dict, expectations: dict) -> Feedback:
 @scorer
 def team_exact_match(outputs: dict, expectations: dict) -> Feedback:
     """Compara el equipo recomendado publicado con el del golden."""
-    esperado = str(expectations.get("recommended_team") or "")
-    obtenido = str(outputs.get("recommended_team") or "")
+    esperado = str(expectations.get("recommended_team") or "").strip()
+    obtenido = str(outputs.get("recommended_team") or "").strip()
     if esperado and obtenido == esperado:
         return Feedback(
             value="yes",
@@ -121,10 +121,10 @@ def domain_contract_and_strategy(outputs: dict, expectations: dict) -> Feedback:
     agéntica no se ejecutó. Sin él, la corrida de la regla base no se podría
     distinguir de una degradación silenciosa del agente.
     """
-    severidad = str(outputs.get("severity") or "")
-    equipo = str(outputs.get("recommended_team") or "")
-    estrategia = str(outputs.get("strategy") or "")
-    esperada = str(expectations.get("expected_agent_strategy") or "")
+    severidad = str(outputs.get("severity") or "").strip()
+    equipo = str(outputs.get("recommended_team") or "").strip()
+    estrategia = str(outputs.get("strategy") or "").strip()
+    esperada = str(expectations.get("expected_agent_strategy") or "").strip()
 
     motivos = []
     if severidad not in get_args(SeverityLevel):
@@ -140,7 +140,7 @@ def domain_contract_and_strategy(outputs: dict, expectations: dict) -> Feedback:
             "la clasificación degradó a heuristic_fallback: decidió la reserva "
             "determinista y no la vía agéntica"
         )
-    elif estrategia != esperada:
+    if estrategia != esperada:
         motivos.append(
             f"estrategia esperada {esperada or 'vacía'} y observada "
             f"{estrategia or 'vacía'}"

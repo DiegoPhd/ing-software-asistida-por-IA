@@ -21,7 +21,7 @@ from mlflow.entities import Feedback
 from mlflow.genai.judges.base import Judge
 
 from evals import run_triage_eval
-from evals.inspect_eval import render_experiment_markdown
+from evals.inspect_eval import _caso_desde_grupo, render_experiment_markdown
 from evals.run_triage_eval import (
     DATASET_LABEL,
     EXPERIMENT_NAME,
@@ -95,6 +95,34 @@ class _AlmacenSemanticoFalso:
 
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
+
+
+class _InfoTrazaFalsa:
+    """Metadatos mínimos de una traza de MLflow."""
+
+    def __init__(self) -> None:
+        self.trace_id = "traza-falsa"
+        self.request_time = 1
+        self.tags = {"mlflow.eval.requestId": "req-falso"}
+
+
+class _DatosTrazaFalsos:
+    """Datos mínimos de una traza: petición y respuesta."""
+
+    def __init__(self, request: Any) -> None:
+        self.request = request
+        self.response = {}
+
+
+class _TrazaFalsa:
+    """Traza mínima del agente para probar la recuperación del caso."""
+
+    def __init__(self, request: Any) -> None:
+        self.data = _DatosTrazaFalsos(request)
+        self.info = _InfoTrazaFalsa()
+
+    def search_assessments(self, type: str = "") -> List[Any]:
+        return []
 
 
 def _instalar_mlflow_falso(
@@ -539,3 +567,25 @@ def test_render_experiment_markdown_muestra_los_campos_de_triaje() -> None:
     assert f"### `{RUN_AGENT}`" in markdown
     assert "_Sin trazas registradas para esta corrida._" in markdown
     assert not markdown.endswith("\n")
+
+
+def test_el_fallback_de_triaje_recupera_el_caso_del_bloque_de_reporte() -> None:
+    """Sin traza `predict_fn`, el caso se reconoce por el reporte y no por un similar."""
+    textos = {caso["case_id"]: caso["inputs"]["raw_text"] for caso in _golden()}
+    prompt = (
+        "Eres un analista de guardia de incidentes de producción.\n\n"
+        "<<<REPORTE>>>\n"
+        + textos["TRIAGE-09"]
+        + "\n<<<FIN>>>\n\n"
+        "Incidentes registrados parecidos (contexto de sólo lectura):\n"
+        "- incident_id: INC-1001\n  title: Gateway de pagos devuelve HTTP 502\n"
+    )
+    traza = _TrazaFalsa(
+        {"contents": [{"parts": [{"text": prompt}]}]}
+    )
+
+    caso = _caso_desde_grupo("req-falso", [traza])
+
+    assert caso["has_case_trace"] is False
+    assert caso["incident_id"] == "TRIAGE-09"
+

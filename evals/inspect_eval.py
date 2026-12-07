@@ -49,12 +49,17 @@ __all__ = [
 DEFAULT_EXPERIMENT = "incidentops-dedup-evals"
 DEFAULT_TRACKING_URI = "http://localhost:5000"
 REQUEST_ID_TAG = "mlflow.eval.requestId"
+TRIAGE_GOLDEN_PATH = (
+    Path(__file__).resolve().parent / "datasets" / "triage_golden.json"
+)
 
 _CLAVES_ESPERADO = ("is_duplicate", "duplicate_of", "expected_agent_strategy")
 _CLAVES_ESPERADO_TRIAJE = ("severity", "recommended_team", "expected_agent_strategy")
 _CLAVES_TRIAJE = ("severity", "recommended_team")
 _PATRON_INCIDENTE = re.compile(r"-\s*incident_id:\s*([A-Za-z0-9_.-]+)")
 _PATRON_TITULO = re.compile(r"-\s*title:\s*(.+?)(?:\\n|\n|$)")
+_PATRON_REPORTE = re.compile(r"<<<REPORTE>>>(.*?)<<<FIN>>>", re.DOTALL)
+_GOLDEN_TRIAJE: Optional[Dict[str, str]] = None
 
 
 def resolve_tracking_uri(valor: Optional[str] = None) -> str:
@@ -190,6 +195,51 @@ def _identidad_desde_prompt(grupo: Sequence[Any]) -> Tuple[str, str]:
     return "", ""
 
 
+def _normalizar_texto(texto: str) -> str:
+    """Colapsa espacios y deshace los `\\n` escapados de un prompt JSON."""
+    return " ".join(texto.replace("\\n", "\n").split())
+
+
+def _textos_golden_triaje() -> Dict[str, str]:
+    """Carga una vez el golden de triaje como `raw_text` → `case_id`."""
+    global _GOLDEN_TRIAJE
+    if _GOLDEN_TRIAJE is None:
+        try:
+            crudo = json.loads(TRIAGE_GOLDEN_PATH.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            _GOLDEN_TRIAJE = {}
+        else:
+            _GOLDEN_TRIAJE = {
+                _normalizar_texto(caso["inputs"]["raw_text"]): str(caso["case_id"])
+                for caso in crudo
+                if isinstance(caso, dict)
+                and isinstance(caso.get("inputs"), dict)
+                and caso["inputs"].get("raw_text")
+            }
+    return _GOLDEN_TRIAJE
+
+
+def _identidad_triaje(grupo: Sequence[Any]) -> Tuple[str, str]:
+    """Recupera el caso evaluado comparando el bloque de reporte con el golden.
+
+    MLflow 3.18 no persiste la traza de `predict_fn` en la corrida agéntica: el
+    prompt del modelo incluye el reporte evaluado, pero también los incidentes
+    recuperados. Buscar el primer `incident_id` del prompt devolvería un similar;
+    por eso se aísla el bloque del reporte y se compara con el golden.
+    """
+    textos = _textos_golden_triaje()
+    if not textos:
+        return "", ""
+    for traza in grupo:
+        coincidencia = _PATRON_REPORTE.search(_texto_identificable(traza))
+        if coincidencia is None:
+            continue
+        case_id = textos.get(_normalizar_texto(coincidencia.group(1)))
+        if case_id:
+            return case_id, ""
+    return "", ""
+
+
 def _caso_desde_grupo(request_id: str, grupo: Sequence[Any]) -> Dict[str, Any]:
     """Funde las trazas de un mismo caso en un diccionario normalizado."""
     traza_caso = None
@@ -225,7 +275,9 @@ def _caso_desde_grupo(request_id: str, grupo: Sequence[Any]) -> Dict[str, Any]:
     incident_id = str(entradas.get("incident_id") or "")
     titulo = str(entradas.get("title") or "")
     if traza_caso is None:
-        incident_id, titulo = _identidad_desde_prompt(grupo)
+        incident_id, titulo = _identidad_triaje(grupo)
+        if not incident_id:
+            incident_id, titulo = _identidad_desde_prompt(grupo)
 
     return {
         "request_id": request_id,

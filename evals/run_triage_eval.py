@@ -132,34 +132,46 @@ def predict_fn(incident_id: str, raw_text: str) -> dict:
 
 def _metricas_mean(resultado: Any) -> Dict[str, float]:
     """Extrae las métricas `*/mean` del resultado y las normaliza a `float`."""
-    return {
-        clave: float(valor)
-        for clave, valor in (resultado.metrics or {}).items()
-        if clave.endswith("/mean")
-    }
+    metricas: Dict[str, float] = {}
+    for clave, valor in (resultado.metrics or {}).items():
+        if not str(clave).endswith("/mean"):
+            continue
+        try:
+            metricas[clave] = float(valor)
+        except (TypeError, ValueError):
+            continue
+    return metricas
 
 
 def _ejecutar_corrida(
     nombre: str,
-    clasificador: Any,
-    data: List[Dict[str, Any]],
+    parametros: Dict[str, Any],
+    dataset: List[Dict[str, Any]],
     scorers: List[Any],
-    params: Dict[str, Any],
 ) -> Dict[str, float]:
-    """Lanza una corrida de MLflow con su clasificador y devuelve sus medias."""
-    _usar_clasificador(clasificador)
+    """Lanza una corrida de MLflow con el clasificador ya activo y sus medias.
+
+    El clasificador se publica en `_CLASIFICADOR` antes de llamar a esta función
+    porque `mlflow.genai.evaluate` sólo inyecta las claves de `inputs` en
+    `predict_fn`.
+    """
     with mlflow.start_run(run_name=nombre):
-        mlflow.log_params(params)
+        mlflow.log_params(parametros)
         resultado = mlflow.genai.evaluate(
-            data=data,
+            data=dataset,
             scorers=scorers,
             predict_fn=predict_fn,
         )
     return _metricas_mean(resultado)
 
 
-def _imprimir_comparativa(resultados: Dict[str, Dict[str, float]]) -> None:
-    """Imprime la tabla de métricas `*/mean` con una columna por corrida."""
+def _imprimir_comparativa(
+    resultados: Dict[str, Dict[str, float]],
+    tracking_uri: str = DEFAULT_TRACKING_URI,
+    nombre_experimento: str = EXPERIMENT_NAME,
+) -> None:
+    """Imprime la cabecera y la tabla de métricas `*/mean` por corrida."""
+    print(f"MLflow: {tracking_uri} · experimento: {nombre_experimento}")
     nombres = list(resultados)
     claves = sorted(
         {clave for metricas in resultados.values() for clave in metricas}
@@ -296,19 +308,19 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     resultados: Dict[str, Dict[str, float]] = {}
     try:
+        _usar_clasificador(RuleBasedTriageClassifier())
         resultados[RUN_BASELINE] = _ejecutar_corrida(
             RUN_BASELINE,
-            RuleBasedTriageClassifier(),
+            {**params_comunes, "classifier": "RuleBasedTriageClassifier"},
             data,
             scorers,
-            {**params_comunes, "classifier": "RuleBasedTriageClassifier"},
         )
+        _usar_clasificador(LangGraphTriageAgent(almacen))
         resultados[RUN_AGENT] = _ejecutar_corrida(
             RUN_AGENT,
-            LangGraphTriageAgent(almacen),
+            {**params_agente, "classifier": "LangGraphTriageAgent"},
             data,
             scorers,
-            {**params_agente, "classifier": "LangGraphTriageAgent"},
         )
     except Exception as exc:  # noqa: BLE001 - una corrida fallida no resume nada
         print(
@@ -317,8 +329,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         )
         return 1
 
-    print(f"MLflow: {tracking_uri} · experimento: {EXPERIMENT_NAME}")
-    _imprimir_comparativa(resultados)
+    _imprimir_comparativa(resultados, tracking_uri, EXPERIMENT_NAME)
     return 0
 
 
