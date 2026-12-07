@@ -81,7 +81,7 @@ contratos de H001–H004 sin cambios.
 - El adaptador ejecuta `CREATE EXTENSION IF NOT EXISTS vector` de forma perezosa en la primera
   operación semántica; si el rol no tiene privilegios, la capa semántica degrada y la extensión
   debe habilitarse explícitamente en el volumen.
-- Variables: `GEMINI_API_KEY`, `GEMINI_MODEL` (`gemini-2.5-flash` por defecto en el detector) y
+- Variables: `GEMINI_API_KEY`, `GEMINI_MODEL` (`gemini-3.5-flash-lite` por defecto en el detector) y
   `GEMINI_EMBEDDING_MODEL` (consumida por el índice).
 
 ## 5. Deuda derivada de este hito

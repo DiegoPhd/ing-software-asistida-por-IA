@@ -37,7 +37,7 @@ __all__ = [
 
 JUDGE_NAME = "dedup_rationale_groundedness"
 JUDGE_MODEL_ENV_VAR = "GEMINI_JUDGE_MODEL"
-DEFAULT_JUDGE_MODEL = "gemini-2.5-flash"
+DEFAULT_JUDGE_MODEL = "gemini-3.5-flash-lite"
 
 _INSTRUCCIONES_JUEZ = """
 Evalúas la justificación que un detector de duplicados de IncidentOps escribe
@@ -77,7 +77,7 @@ def resolve_judge_model(judge_model: Optional[str] = None) -> str:
     """Devuelve el identificador completo del juez, con prefijo de proveedor.
 
     Prioriza el argumento explícito, después `GEMINI_JUDGE_MODEL` y por último
-    `gemini-2.5-flash`. Si el valor ya trae prefijo `proveedor:/`, se respeta
+    `gemini-3.5-flash-lite`. Si el valor ya trae prefijo `proveedor:/`, se respeta
     tal cual para no producir identificadores como `gemini:/gemini:/...`. Es
     puro: no lee credenciales ni construye el juez.
     """
@@ -185,13 +185,20 @@ def short_circuit_strategy(outputs: dict, expectations: dict) -> Feedback:
 def build_dedup_rationale_judge(judge_model: Optional[str] = None) -> Judge:
     """Construye el juez LLM de anclaje de la justificación.
 
-    Lee `GEMINI_JUDGE_MODEL` o usa `gemini-2.5-flash`. La construcción sólo
+    Lee `GEMINI_JUDGE_MODEL` o usa `gemini-3.5-flash-lite`. La construcción sólo
     valida la plantilla y el tipo de retorno: no hace red ni exige la clave.
+
+    `make_judge` deja `aggregations` vacío cuando el valor es categórico
+    (`Literal["yes", "no"]`), y MLflow sólo publica `<nombre>/mean` si la lista
+    no está vacía. Se declara `mean` a mano: MLflow convierte "yes"/"no" en 1/0,
+    así que la métrica es la proporción de justificaciones aceptadas.
     """
-    return make_judge(
+    juez = make_judge(
         name=JUDGE_NAME,
         instructions=_INSTRUCCIONES_JUEZ,
         model=resolve_judge_model(judge_model),
         feedback_value_type=Literal["yes", "no"],
         generate_rationale_first=True,
     )
+    juez.aggregations = ["mean"]
+    return juez

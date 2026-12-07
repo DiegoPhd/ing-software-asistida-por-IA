@@ -124,7 +124,7 @@
      debajo de los 20 s de SC-007. Un proveedor colgado no cuelga la guardia ni reintenta a
      espaldas del operador.
    - **Indisponibilidad y rotación del proveedor**: red, DNS, caída regional, cambio o retirada
-     del modelo gratuito. El modelo se lee de `GEMINI_MODEL` con `gemini-2.5-flash` por defecto
+     del modelo gratuito. El modelo se lee de `GEMINI_MODEL` con `gemini-3.5-flash-lite` por defecto
      (`:35`, `:396`), así que sustituirlo es configuración y no código; LangGraph y LangChain se
      importan de forma perezosa (`:177`, `:397`) para que su ausencia no impida importar el
      módulo.

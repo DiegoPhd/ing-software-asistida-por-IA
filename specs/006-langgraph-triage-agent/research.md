@@ -314,7 +314,7 @@ diseñar y explicita las dos excepciones de gobernanza.
   (`<<<REPORTE>>> … <<<FIN>>>`); y candidatos con `incident_id`, título, componente, estado,
   similitud y fragmento (≤ 400 caracteres). No incluye playbooks, runbooks ni conocimiento externo.
   El modelo se construye con `temperature=0`, `timeout=15` y `max_retries=0`; el nombre sale de
-  `GEMINI_MODEL` o del valor por defecto `gemini-2.5-flash`.
+  `GEMINI_MODEL` o del valor por defecto `gemini-3.5-flash-lite`.
 - **Razón**: FR-006 limita el contexto a incidentes registrados; FR-007 exige clasificar por impacto
   y respetar el catálogo; FR-024 fija timeout y reintentos. La delimitación y la instrucción de no
   obedecer al reporte reducen el riesgo de inyección de prompt, aunque la defensa real es la

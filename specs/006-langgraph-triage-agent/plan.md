@@ -279,7 +279,7 @@ Puntos contractuales fijados:
   copiar literales; reporte delimitado y candidatos con título, componente, estado, similitud y
   fragmento (≤ 400 caracteres). La prueba compara el catálogo del prompt con el del dominio.
 - **Modelo**: `ChatGoogleGenerativeAI` con `temperature=0`, `timeout=15`, `max_retries=0`, modelo
-  `GEMINI_MODEL` o `gemini-2.5-flash`, construido sólo en la invocación. El constructor acepta
+  `GEMINI_MODEL` o `gemini-3.5-flash-lite`, construido sólo en la invocación. El constructor acepta
   `llm_factory` y `retrieval_timeout` (4.0 s por defecto) para las pruebas; la raíz de composición
   no los usa.
 - **Composición**:
