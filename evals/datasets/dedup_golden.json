@@ -1,0 +1,130 @@
+[
+  {
+    "case_id": "DEDUP-01",
+    "category": "duplicado_lexico",
+    "inputs": {
+      "incident_id": "INC-1006",
+      "title": "Pasarela de cobros caída con error 502",
+      "raw_text": "Otra vez cayó la pasarela de cobros con tarjeta, a nuestros clientes les sale error 502 al intentar pagar el carrito de compras.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Duplicado léxico: reutiliza 'pasarela de cobros', 'tarjeta' y 'error 502' del original INC-1001 con redacción distinta. La regla estructural de H003 no lo marca (SequenceMatcher 0.31 < 0.75), así que la equivalencia depende del índice. INC-1006 está fuera de SEED_INCIDENT_IDS justamente por duplicar a INC-1001: el corpus sembrado no debe contenerlo."
+    }
+  },
+  {
+    "case_id": "DEDUP-02",
+    "category": "duplicado_lexico",
+    "inputs": {
+      "incident_id": "INC-3101",
+      "title": "Pagos caídos en producción",
+      "raw_text": "La pasarela de pagos está caída: los comercios no pueden cobrar con tarjeta.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Reutiliza el ID y el título de la constante INC-3101 de tests/test_week3_mcp_and_dedup_agent.py, pero invierte el papel: allí INC-3101 era el original indexado y INC-3102 la paráfrasis nueva; aquí es el reporte nuevo frente al original sembrado INC-1001. Comprueba que el detector se apoya en el corpus real y no en el orden del par del test."
+    }
+  },
+  {
+    "case_id": "DEDUP-03",
+    "category": "duplicado_parafraseado",
+    "inputs": {
+      "incident_id": "INC-1008",
+      "title": "Listado de planes e historial lento",
+      "raw_text": "El listado de planes e historial tarda más de 3 segundos en responder cada vez que abrimos la pestaña de clientes corporativos con más de 10,000 registros.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1003"],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Misma causa raíz que INC-1003 (lentitud del panel de reportes con más de 10.000 registros) descrita con otro vocabulario y otro umbral ('3 segundos' frente a '4.5 segundos'). Es el caso con mayor solapamiento literal de los cuatro positivos (0.52) pero sigue por debajo de 0.75, así que solo la vía semántica lo resuelve. INC-1008 está excluido del corpus sembrado por duplicar a INC-1003."
+    }
+  },
+  {
+    "case_id": "DEDUP-04",
+    "category": "duplicado_parafraseado",
+    "inputs": {
+      "incident_id": "INC-3202",
+      "title": "Cobros con tarjeta interrumpidos por el gateway",
+      "raw_text": "Los clientes no pueden completar sus compras: el servicio de cobro con tarjeta devuelve error 502 y los comercios reportan transacciones rechazadas desde hace 15 minutos.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": true,
+      "duplicate_of": ["INC-1001"],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Paráfrasis de la caída de cobros de INC-1001 sin reutilizar casi vocabulario literal (0.47). Se mantiene el ID del PDF con un texto nuevo: el INC-3202 de la Semana 3 es el incidente de Redis con latencia de red (TEXTO_3202 y CAUSAS_RAIZ en tests/test_week3_mcp_and_dedup_agent.py), no este reporte de cobros. Por eso el LLM falso guionizado del test, que mapea INC-3202 a 'latencia-de-red', no sirve como oráculo aquí y el caso debe evaluarse contra INC-1001 con el proveedor real."
+    }
+  },
+  {
+    "case_id": "DEDUP-05",
+    "category": "falso_positivo",
+    "inputs": {
+      "incident_id": "INC-3203",
+      "title": "Redis de sesiones sin memoria durante el pico de pagos",
+      "raw_text": "El clúster de Redis que guarda los JWT de sesión agotó su memoria y empezó a expulsar claves; los usuarios del portal de pagos pierden la sesión y no completan el checkout, aunque la pasarela de pagos responde correctamente.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Falso positivo por vocabulario de negocio compartido: menciona 'portal de pagos', 'checkout' y 'pasarela de pagos' y classify_impact lo sitúa en payments-gateway, pero la causa raíz es el agotamiento de memoria del clúster de Redis y el texto dice expresamente que la pasarela responde bien. El veredicto correcto es no duplicar; se espera semantic_verified porque el candidato debe superar el umbral y obligar al LLM a rechazarlo."
+    }
+  },
+  {
+    "case_id": "DEDUP-06",
+    "category": "falso_positivo",
+    "inputs": {
+      "incident_id": "INC-4101",
+      "title": "Backups de PostgreSQL fallan por disco lleno",
+      "raw_text": "El job de pg_dump del clúster de facturación falla porque el volumen de backups está al 100% de capacidad; las conexiones de la base de datos siguen respondiendo con normalidad y el pool no muestra saturación.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_verified",
+      "notes": "Falso positivo técnico: comparte componente (database-cluster) y léxico de PostgreSQL, facturación y pool con INC-1005, pero la causa es disco lleno en el volumen de backups y el propio reporte descarta la saturación de conexiones. Es el único caso negativo donde el doble léxico recupera candidato alto (INC-1005, 0.67), así que verifica el rechazo del LLM con margen."
+    }
+  },
+  {
+    "case_id": "DEDUP-07",
+    "category": "unico",
+    "inputs": {
+      "incident_id": "INC-4102",
+      "title": "Webhooks HMAC-SHA256 hacia Slack rechazados",
+      "raw_text": "Las notificaciones salientes hacia Slack fallan con 401 porque la firma HMAC-SHA256 usa un secreto rotado; el resto de integraciones internas no está afectado.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_short_circuit",
+      "notes": "Reporte único y ajeno al corpus: webhooks de Slack con firma HMAC y 401 no se parece a ningún incidente sembrado (mejor score léxico 0.18). Se espera cortocircuito sin coste de modelo y sin candidatos; el riesgo de calibración es que un embedding real lo acerque a otro reporte de integraciones y convierta la estrategia en semantic_verified sin cambiar el veredicto."
+    }
+  },
+  {
+    "case_id": "DEDUP-08",
+    "category": "unico",
+    "inputs": {
+      "incident_id": "INC-4103",
+      "title": "Cronjobs de inventario con desfase horario UTC",
+      "raw_text": "Los cronjobs nocturnos de inventario se ejecutan una hora antes de lo previsto porque el contenedor no aplica el cambio de horario; los recuentos se completan sin errores y la base de datos no muestra lentitud.",
+      "duplicate_group_key": ""
+    },
+    "expectations": {
+      "is_duplicate": false,
+      "duplicate_of": [],
+      "expected_agent_strategy": "semantic_short_circuit",
+      "notes": "Único operativo sin causa raíz compartida: desfase horario en cronjobs de inventario, con recuentos correctos y sin lentitud de base de datos. Se clasifica como database-cluster, igual que INC-1005, así que es el caso más frágil para exigir cortocircuito (score léxico 0.42): si el embedding real supera 0.50, lo honesto es relajar la estrategia esperada a semantic_verified manteniendo is_duplicate=false."
+    }
+  }
+]
