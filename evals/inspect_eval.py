@@ -1,14 +1,20 @@
-"""Informe legible de las corridas de evaluación de duplicados (Semana 4).
+"""Informe legible de las corridas de evaluación (Semana 4).
 
 Lee el experimento de MLflow, selecciona la corrida más reciente de cada
 `tags.mlflow.runName` y publica un Markdown con la comparativa de métricas
 `*/mean` y el detalle caso por caso: entrada, veredicto y rationale del sistema,
 expectativas del golden y feedback de cada scorer.
 
+Sirve tanto a los duplicados como al triaje. El detalle detecta el tipo de
+corrida por las claves de su salida: `severity`/`recommended_team` para triaje y
+`is_duplicate`/`duplicate_of` para duplicados, de modo que la salida histórica
+de los duplicados no cambia.
+
 Uso (con `mlflow` arriba: `docker compose --profile eval up -d --wait`):
 
     uv run python -m evals.inspect_eval
     uv run python -m evals.inspect_eval --run-name dedup_langgraph_agent --output informe.md
+    uv run --env-file .env python -m evals.inspect_eval --experiment incidentops-triage-evals --output evals/triage_report.md
 
 Sólo lee: no escribe en MLflow, no toca PostgreSQL y no modifica `src/`.
 `render_experiment_markdown` es pura (diccionarios y cadenas) y se puede probar
@@ -45,6 +51,8 @@ DEFAULT_TRACKING_URI = "http://localhost:5000"
 REQUEST_ID_TAG = "mlflow.eval.requestId"
 
 _CLAVES_ESPERADO = ("is_duplicate", "duplicate_of", "expected_agent_strategy")
+_CLAVES_ESPERADO_TRIAJE = ("severity", "recommended_team", "expected_agent_strategy")
+_CLAVES_TRIAJE = ("severity", "recommended_team")
 _PATRON_INCIDENTE = re.compile(r"-\s*incident_id:\s*([A-Za-z0-9_.-]+)")
 _PATRON_TITULO = re.compile(r"-\s*title:\s*(.+?)(?:\\n|\n|$)")
 
@@ -331,9 +339,35 @@ def _tabla_metricas(runs: Sequence[Mapping[str, Any]]) -> List[str]:
     return lineas
 
 
+def _es_triaje(
+    salidas: Mapping[str, Any], expectativas: Mapping[str, Any]
+) -> bool:
+    """Distingue una corrida de triaje por las claves de su contrato.
+
+    Los duplicados nunca publican `severity`/`recommended_team` y el triaje
+    nunca publica `is_duplicate`/`duplicate_of`, así que la detección no depende
+    del nombre del experimento y mantiene intacta la salida histórica.
+    """
+    return any(clave in salidas for clave in _CLAVES_TRIAJE) or any(
+        clave in expectativas for clave in _CLAVES_TRIAJE
+    )
+
+
 def _linea_sistema(salidas: Mapping[str, Any]) -> str:
     if not salidas:
         return "salida no registrada."
+    if any(clave in salidas for clave in _CLAVES_TRIAJE):
+        partes = [
+            f"`severity={_texto(salidas.get('severity'))}`",
+            f"`recommended_team={_texto(salidas.get('recommended_team'))}`",
+            f"`component={_texto(salidas.get('component'))}`",
+        ]
+        if salidas.get("strategy") is not None:
+            partes.append(f"estrategia `{_texto(salidas.get('strategy'))}`")
+        partes.append(
+            f"similares {_ids(salidas.get('similar_incident_ids'))}"
+        )
+        return "; ".join(partes)
     partes = [
         f"`is_duplicate={_texto(salidas.get('is_duplicate'))}`",
         f"`duplicate_of={_ids(salidas.get('duplicate_of'))}`",
@@ -348,6 +382,20 @@ def _linea_sistema(salidas: Mapping[str, Any]) -> str:
 def _linea_expectativas(expectativas: Mapping[str, Any]) -> str:
     if not expectativas:
         return "sin expectativas registradas."
+    if any(clave in expectativas for clave in _CLAVES_TRIAJE):
+        partes = []
+        if "severity" in expectativas:
+            partes.append(f"`severity={_texto(expectativas['severity'])}`")
+        if "recommended_team" in expectativas:
+            partes.append(
+                f"`recommended_team={_texto(expectativas['recommended_team'])}`"
+            )
+        if "expected_agent_strategy" in expectativas:
+            partes.append(
+                "estrategia esperada "
+                f"`{_texto(expectativas['expected_agent_strategy'])}`"
+            )
+        return "; ".join(partes) if partes else "sin expectativas registradas."
     partes = []
     if "is_duplicate" in expectativas:
         partes.append(f"`is_duplicate={_texto(expectativas['is_duplicate'])}`")
@@ -403,8 +451,11 @@ def _detalle_caso(caso: Mapping[str, Any]) -> List[str]:
 
     expectativas = _como_dict(caso.get("expectations"))
     lineas.append(f"- **Esperado**: {_linea_expectativas(expectativas)}")
+    claves_reservadas = (
+        _CLAVES_ESPERADO_TRIAJE if _es_triaje(salidas, expectativas) else _CLAVES_ESPERADO
+    )
     for nombre, valor in sorted(expectativas.items()):
-        if nombre in _CLAVES_ESPERADO:
+        if nombre in claves_reservadas:
             continue
         lineas.append(f"- **Expectativa `{_texto(nombre)}`**: {_texto(valor)}")
 
@@ -496,7 +547,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         prog="python -m evals.inspect_eval",
         description=(
             "Publica un informe Markdown con la comparativa de métricas y el "
-            "detalle caso por caso de las corridas de evaluación de duplicados."
+            "detalle caso por caso de las corridas de evaluación de duplicados "
+            "o de triaje."
         ),
     )
     parser.add_argument(
