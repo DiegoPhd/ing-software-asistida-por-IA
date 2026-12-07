@@ -29,8 +29,19 @@ def entorno_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     consumiría cuota o intentaría abrir el servidor. Las pruebas que simulan la
     clave o un DSN concreto los vuelven a fijar con `monkeypatch` dentro del
     propio test; `monkeypatch` restaura el entorno original al terminar.
+    También borra `GEMINI_JUDGE_MODEL`, `EVAL_DATABASE_URL` y
+    `MLFLOW_TRACKING_URI`: las pruebas de la Semana 4 no deben depender de un
+    juez configurado, de una base `_eval` ni de un MLflow real.
     """
-    for nombre in ("GEMINI_API_KEY", "GEMINI_MODEL", "GEMINI_EMBEDDING_MODEL"):
+    for nombre in (
+        "GEMINI_API_KEY",
+        "GEMINI_MODEL",
+        "GEMINI_EMBEDDING_MODEL",
+        # Semana 4: juez del arnés, base de evaluación y servidor de tracking.
+        "GEMINI_JUDGE_MODEL",
+        "EVAL_DATABASE_URL",
+        "MLFLOW_TRACKING_URI",
+    ):
         monkeypatch.delenv(nombre, raising=False)
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
 
