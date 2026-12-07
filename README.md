@@ -502,7 +502,7 @@ evidencia: no se importa, no se modifica y no es fuente de verdad.
 
 - Constitución técnica: [`docs/constitution.md`](docs/constitution.md) y
   [`.specify/memory/constitution.md`](.specify/memory/constitution.md) (versión
-  **1.4.0**).
+  **1.5.0**).
 - Hoja de ruta: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 - ADR: [`docs/adr/`](docs/adr/).
 - Guía operativa para agentes: [`AGENTS.md`](AGENTS.md).
