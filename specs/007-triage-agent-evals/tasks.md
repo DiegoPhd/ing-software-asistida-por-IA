@@ -232,7 +232,7 @@ y `uv run pytest tests/test_week4_dedup_evals.py -v` en verde.
 - [ ] T015 [P] [US5] Añadir en `evals/inspect_eval.py` la detección por claves `_es_triaje(salidas,
       expectativas)` (`severity`/`recommended_team` frente a `is_duplicate`/`duplicate_of`), sin
       mirar el nombre del experimento y sin modificar la rama de duplicados de `_detalle_caso`
-      (FR-020, D13; `contracts/inspector-report.md` §2). Puede desarrollarse en paralelo con la fase
+      (FR-020, D12; `contracts/inspector-report.md` §2). Puede desarrollarse en paralelo con la fase
       del runner porque es otro archivo.
 - [ ] T016 [US5] Extender `_linea_sistema`, `_linea_expectativas` y `_detalle_caso` en
       `evals/inspect_eval.py` para el caso de triaje: publicar `data-model.md` §3
@@ -460,7 +460,7 @@ Tarea B: T026 confirmar las entradas del artefacto generado en .gitignore
   editan a mano.
 - `heuristic_fallback` es `no` siempre en `domain_contract_and_strategy`; no es un bug de la línea
   base.
-- `--skip-judge` conserva el 75 % de las métricas y no invoca al proveedor.
+- `--skip-judge` conserva el 75 % de las métricas y no invoca al proveedor para el juez; la clave de Gemini sigue siendo necesaria porque la corrida agéntica lo consulta.
 - Los diagnósticos van a `stderr`; `stdout` queda para la tabla comparativa y el Markdown.
 - En Windows, exportar `$env:PYTHONIOENCODING='utf-8'` antes de ejecutar el runner o el inspector.
 - Confirmar cada tarea con su prueba o comando antes de marcarla; no marcar una tarea de evidencia

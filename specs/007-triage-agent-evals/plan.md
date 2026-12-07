@@ -86,9 +86,9 @@ violaciones que justificar; la tabla de Complejidad queda vacía.
 
 | Principio / invariante | Estado | Evidencia o acción requerida |
 |---|---|---|
-| I. Núcleo determinista único | PASS | No se crean entidades, reglas ni catálogos paralelos. Los scorers importan `SeverityLevel`, `Team` y `COMPONENT_TEAM` del dominio y comparan contra ellos; `classify_impact` no se toca. |
+| I. Núcleo determinista único | PASS | No se crean entidades, reglas ni catálogos paralelos. Los scorers importan `SeverityLevel` y `Team` del dominio y comparan contra ellos; el catálogo de equipos sólo se refleja en las expectativas del golden y `classify_impact` no se toca. |
 | II. Dominio puro y auditable | PASS | El dominio no gana imports. `evals/` no se importa desde `src/` y el juez sólo vive en el arnés. |
-| III. Arquitectura hexagonal estricta | PASS | La única arista nueva es `evals/ → src/adapters`; no hay arista inversa ni reimplementación de adaptadores. |
+| III. Arquitectura hexagonal estricta | PASS | Las aristas nuevas son `evals/ → src/adapters` y `evals/ → src/domain` (sólo lectura de sus catálogos); no hay arista inversa ni reimplementación de adaptadores. |
 | IV. Puertos explícitos y composición única | PASS | El arnés compone `TriageClassifierPort` (`LangGraphTriageAgent`, `RuleBasedTriageClassifier`) y `IncidentSemanticSearchPort` (`PgVectorIncidentSemanticStore`). No se añaden puertos ni se cambia la composición de producción. |
 | V. Stack gobernado y dependencias justificadas | PASS | `mlflow` ya está declarado e instalado; no se añaden paquetes ni se modifica el lock. |
 | VI. Fronteras verificadas con Ruff | PASS | `mlflow` sigue prohibido en dominio, aplicación e inbound. `uv run ruff check src/ evals/ tests/` es la puerta del entregable y `evals/` no aparece importado en `src/`. |

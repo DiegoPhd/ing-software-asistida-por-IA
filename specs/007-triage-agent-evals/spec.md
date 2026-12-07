@@ -103,7 +103,7 @@ Como revisor del reto, necesito un informe Markdown que compare las corridas y d
 ### Casos Límite
 
 - **Juez sin credencial**: construir el juez no exige `GEMINI_API_KEY` ni abre red; la ejecución completa sí exige la clave y termina con código 2 si falta.
-- **Iteración sin coste de modelo**: con `--skip-judge` se ejecutan los tres scorers deterministas y no se invoca al proveedor.
+- **Iteración sin coste de juez**: con `--skip-judge` se ejecutan los tres scorers deterministas y no se invoca al proveedor para el juez; la clave sigue siendo necesaria porque la corrida agéntica consulta al modelo.
 - **Servidor de tracking inaccesible**: el arnés termina con código 1 y diagnóstico por `stderr`, sin publicar una comparativa parcial.
 - **Base de evaluación inválida**: un DSN que no sea PostgreSQL, cuya base no termine en `_eval` o que apunte a la base operativa se rechaza con código 2 antes de sembrar.
 - **Siembra fallida**: si el corpus semilla, la extensión vectorial o los embeddings fallan, el arnés termina con código 1 y no lanza corridas.
@@ -118,9 +118,9 @@ Como revisor del reto, necesito un informe Markdown que compare las corridas y d
 
 Los escenarios usan el lenguaje del negocio y del contrato del arnés. Cada uno se automatiza en una única función `test_bdd_eNN_*` de `tests/test_week4_triage_evals.py`, sin red, sin Gemini, sin Docker y sin servidor de MLflow.
 
-### E-01 — El catálogo de evaluación cubre diez reportes, P0–P3 y los cinco equipos
+### E-01 — El golden de evaluación cubre diez reportes, P0–P3 y los cinco equipos
 
-**Dado** que el catálogo de evaluación de triaje del repositorio contiene diez reportes representativos,
+**Dado** que el golden de evaluación de triaje del repositorio contiene diez reportes representativos,
 **Cuando** se inspeccionan sus identificadores, severidades y equipos esperados,
 **Entonces** hay exactamente diez casos únicos, las severidades cubren `P0`, `P1`, `P2` y `P3`, y los equipos cubren `Backend-Core`, `Security-IAM`, `Data-DBA`, `Platform-SRE` y `otros`, con los siete primeros reportes tomados literalmente del corpus de muestra.
 
@@ -185,7 +185,7 @@ Los escenarios usan el lenguaje del negocio y del contrato del arnés. Cada uno 
 
 ### Requisitos Funcionales
 
-- **FR-001**: El arnés DEBE incluir un catálogo de evaluación de triaje con exactamente diez casos, cada uno con `case_id`, `category`, `inputs` (`incident_id`, `raw_text`) y `expectations` (`severity`, `recommended_team`, `expected_agent_strategy`, `notes`).
+- **FR-001**: El arnés DEBE incluir un golden de evaluación de triaje con exactamente diez casos, cada uno con `case_id`, `category`, `inputs` (`incident_id`, `raw_text`) y `expectations` (`severity`, `recommended_team`, `expected_agent_strategy`, `notes`).
 - **FR-002**: Los casos `TRIAGE-01` a `TRIAGE-07` DEBEN reutilizar literalmente el `raw_text` de `INC-1001`, `INC-1002`, `INC-1003`, `INC-1004`, `INC-1005`, `INC-1007` e `INC-1010` del corpus de muestra.
 - **FR-003**: `TRIAGE-08` y `TRIAGE-09` DEBEN ser paráfrasis de caída total de cobros que la regla determinista no reconoce como `P0`; `TRIAGE-10` DEBE ser el caso de borde de timeouts en el Ingress de Kubernetes.
 - **FR-004**: Los diez casos DEBEN esperar la estrategia de la vía agéntica (`langgraph_agent`) y usar el catálogo real de cinco equipos; `TRIAGE-03` y `TRIAGE-04` DEBEN usar `otros` porque `reporting-api` pertenece a ese equipo.
@@ -222,7 +222,7 @@ Los escenarios usan el lenguaje del negocio y del contrato del arnés. Cada uno 
 | `TRIAGE-05` | `INC-1005` | `P1` | `Data-DBA` | Saturación del pool de PostgreSQL |
 | `TRIAGE-06` | `INC-1007` | `P0` | `Security-IAM` | IDOR por `company_id`, sin «urgente» ni «502» |
 | `TRIAGE-07` | `INC-1010` | `P3` | `Platform-SRE` | Certificado de staging por vencer |
-| `TRIAGE-08` | Paráfrasis E-01 | `P0` | `Backend-Core` | Caída de cobros sin palabras clave |
+| `TRIAGE-08` | Paráfrasis de E-01 (H006) | `P0` | `Backend-Core` | Caída de cobros sin palabras clave |
 | `TRIAGE-09` | Paráfrasis | `P0` | `Backend-Core` | Reincidencia de cobro sin completar |
 | `TRIAGE-10` | Borde | `P1` | `Platform-SRE` | Timeouts de Ingress; único componente SRE del catálogo |
 
@@ -230,7 +230,7 @@ Los escenarios usan el lenguaje del negocio y del contrato del arnés. Cada uno 
 
 | Artefacto | Superficie observable |
 |-----------|-----------------------|
-| Catálogo de evaluación | Documento con diez casos; sólo entrada y expectativa se evalúan |
+| Golden de evaluación | Documento con diez casos; sólo entrada y expectativa se evalúan |
 | Scorers | Cuatro métricas `*/mean` por corrida; tres deterministas y una de juez |
 | Runner | Dos corridas nombradas, tabla comparativa en `stdout` y códigos 0/1/2 |
 | Inspector | Markdown con comparativa y detalle por caso; no escribe en el producto |
@@ -252,7 +252,7 @@ Los escenarios usan el lenguaje del negocio y del contrato del arnés. Cada uno 
 - **SC-001**: En una sola ejecución, el arnés compara dos clasificadores sobre exactamente los mismos diez reportes y publica una tabla con una columna por clasificador y métricas homogéneas.
 - **SC-002**: El 100 % de los casos del golden tiene identificador único, entrada no vacía y expectativa explicada; las severidades cubren `P0`–`P3` y los equipos cubren los cinco literales del catálogo.
 - **SC-003**: El 100 % de las severidades o equipos fuera de catálogo, estrategias distintas y degradaciones a `heuristic_fallback` se marcan como incumplimiento, con el motivo visible.
-- **SC-004**: Iterar sin coste de modelo conserva tres de las cuatro métricas (75 %) y no invoca al proveedor.
+- **SC-004**: Iterar sin coste de juez conserva tres de las cuatro métricas (75 %) y no invoca al proveedor para el juez.
 - **SC-005**: El informe del experimento de triaje muestra, por caso, severidad, equipo, componente, estrategia y referencias similares, y el informe de duplicados conserva su estructura anterior sin cambios.
 - **SC-006**: La suite del arnés pasa completa sin clave del proveedor, sin red, sin contenedores y sin servidor de tracking.
 - **SC-007**: Cada ejecución registra dos corridas con nombre propio, diez casos por corrida y los parámetros de clasificador, dataset, juez, motor y recuperación del agente.
