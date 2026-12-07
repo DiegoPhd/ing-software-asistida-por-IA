@@ -4,6 +4,20 @@
 
 **Estado**: implementada en `evals/` y `tests/`; no modifica `src/`.
 
+## Clarifications
+
+### Session 2026-12-07
+
+- Q: ¿Cuántos equipos tiene el catálogo cerrado y por qué `TRIAGE-03`/`TRIAGE-04` esperan `otros`? → A: `Team` en `src/domain/severity.py` declara exactamente cinco literales: `Backend-Core`, `Security-IAM`, `Data-DBA`, `Platform-SRE` y `otros`. `COMPONENT_TEAM` mapea `reporting-api → otros`, así que las expectativas de `TRIAGE-03` y `TRIAGE-04` usan `otros`; el `Backend-Core` que propone el PDF se descarta. El catálogo de dominio no se modifica.
+- Q: ¿Qué estrategia publica la línea base y por qué `domain_contract_and_strategy` la puntúa como `no`? → A: `RuleBasedTriageClassifier()` se construye sin argumentos —no acepta `strategy_name`— y su `classify()` devuelve `classify_impact(...)` con `strategy="heuristic_fallback"`. El scorer falla siempre ante `heuristic_fallback`, incluso si el golden lo esperara, porque significa que decidió la reserva determinista: así la misma comprobación mide el diseño de la línea base y detecta una degradación silenciosa del agente a `heuristic_fallback`.
+- Q: ¿Qué modelo usa el juez y cómo se mitiga su subjetividad? → A: `GEMINI_JUDGE_MODEL` vale por defecto `gemini-3.5-flash-lite`, el mismo valor que `GEMINI_MODEL`; no se usa `gemini-2.5-flash` en el arnés. Las mitigaciones son `generate_rationale_first=True`, una rúbrica explícita de cuatro criterios —anclaje en la evidencia, uso honesto del contexto recuperado, coherencia con la clasificación publicada y justificación suficiente— y calibración humana de los veredictos sobre el golden.
+- Q: ¿Qué contiene cada caso del golden y dónde se persiste? → A: Sólo `incident_id` y `raw_text` como `inputs`, con identificadores `TRIAGE-01` a `TRIAGE-10`. Ninguno se persiste en `db-eval`: el golden es un artefacto estático y la base de evaluación sólo contiene el corpus semilla.
+- Q: ¿Qué corpus y qué parámetros de recuperación usa el agente durante la evaluación? → A: Se reutiliza `prepare_eval_environment()` con los ocho incidentes semilla (`INC-1001`–`INC-1005`, `INC-1007`, `INC-1009` e `INC-1010`). El agente recupera contexto con `only_open=False`, límite 3, similitud mínima 0.45 y exclusión de su propio `incident_id`; como los casos se llaman `TRIAGE-xx`, la exclusión nunca descarta uno de los `INC-xxx` sembrados.
+- Q: ¿Cómo se interpreta un fallo de `TRIAGE-10`? → A: Es un caso de borde: el único componente `Platform-SRE` del catálogo es `infra-certificates`. Si el agente no lo elige, se documenta como limitación del catálogo cerrado —no existe un componente de Ingress— y no como bug ni como motivo para ampliar el dominio.
+- Q: ¿Cómo se informa el experimento de triaje sin alterar el de duplicados? → A: Se generaliza `evals/inspect_eval.py` para reconocer las corridas de triaje por sus claves (`severity`/`recommended_team` frente a `is_duplicate`/`duplicate_of`); el render de duplicados no cambia. `evals/triage_report.md` es un artefacto generado y está en `.gitignore`.
+- Q: ¿Qué contrato de ejecución y de salida tiene el runner? → A: Ejecuta el experimento `incidentops-triage-evals` con las corridas `triage_rules_baseline` y `triage_langgraph_agent`; `--skip-judge` conserva los tres scorers deterministas y omite el juez. Devuelve 0 si ambas corridas terminan, 2 si falta `GEMINI_API_KEY` o el DSN de evaluación es inválido, y 1 ante un fallo de tracking, siembra o evaluación. No modifica `src/`.
+- Q: ¿Puede esta sesión de clarificación proponer cambios en el dominio o en el catálogo de equipos? → A: No. Las decisiones anteriores están cerradas: no se proponen cambios en `src/` ni se añaden literales al catálogo de equipos; el arnés sólo compone los adaptadores existentes y mide su comportamiento.
+
 ## 1. Objetivo
 
 Medir cuantitativamente `LangGraphTriageAgent` frente a
