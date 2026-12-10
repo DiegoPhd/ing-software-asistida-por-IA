@@ -268,6 +268,71 @@ exclusivamente determinista— sin tocar la pureza del núcleo. El proveedor mej
 el recall, pero la disponibilidad y la reproducibilidad siguen descansando en las
 reglas del dominio.
 
+### IX. Evaluación de agentes fuera del núcleo
+
+El código que mide a los agentes —datasets dorados, scorers, jueces, informes—
+NO PERTENECE a la arquitectura hexagonal: reside en `evals/`, fuera de `src/`, y
+es un consumidor de los adaptadores existentes. Reglas no negociables:
+
+1. **Frontera de dependencia**: la arista es `evals/ → src/`, nunca al revés.
+   Ninguna capa de `src/` (`domain`, `application`, `adapters/inbound` y
+   `adapters/outbound`) DEBE importar `evals/`; los adaptadores de salida NO
+   incorporan lógica de evaluación. `evals/` no es un puerto, ni un caso de uso,
+   ni una fuente de verdad del negocio.
+2. **Prohibición estática**: `mlflow` está prohibido por Ruff `TID251` en
+   `src/domain/`, `src/application/` y `src/adapters/inbound/` (Principio VI).
+   Una suite nueva NO DEBE relajar esa regla ni introducir un import equivalente
+   fuera de `evals/`.
+3. **Composición, no reimplementación**: el arnés DEBE componer las clases ya
+   existentes (casos de uso, repositorios, agentes y clasificadores) y NO DEBE
+   reimplementar reglas de dominio, de duplicados, de SLA ni de triaje. El golden,
+   las rúbricas y los umbrales son evidencia de evaluación, no una segunda
+   definición.
+4. **Aislamiento del almacenamiento**: toda corrida usa contenedores dedicados
+   bajo `profiles: ["eval"]` —`db-eval` (:5433) y `mlflow` (:5000)— y NUNCA
+   escribe en la base operativa `db`. El DSN de evaluación DEBE validarse como
+   PostgreSQL, con base terminada en `_eval` y distinta de `DATABASE_URL`.
+5. **Perfil por defecto intacto**: el arranque por defecto sigue levantando sólo
+   el producto; la evaluación no añade servicios obligatorios ni altera la
+   topología del runtime (Principio V, ADR-008 y ADR-012).
+
+**Razón**: medir un agente exige su propio ciclo de vida, dependencias, almacén y
+credenciales, que no deben convivir con el núcleo determinista (Principios I y
+II). Mantener el arnés en `evals/` permite cambiar de plataforma de evaluación sin
+tocar el producto; revertir esa frontera haría que el código medido dependiera de
+cómo se mide.
+
+### X. Evaluación híbrida y calibración
+
+Toda evaluación de agentes DEBE combinar señal determinista y juicio de modelo, y
+ninguna de las dos se acepta sin calibración:
+
+1. **Scorers deterministas primero**: cada suite DEBE puntuar los contratos
+   estructurados (veredicto, estrategia, severidad, componente e identificadores)
+   con scorers deterministas y reproducibles, sin red ni modelo. Esa señal es la
+   única que puede bloquear una regresión por sí sola.
+2. **Juez parametrizado**: la calidad de la justificación se mide con un
+   LLM-as-a-Judge configurado por `GEMINI_JUDGE_MODEL` y construido con
+   `generate_rationale_first=True` y una rúbrica explícita anclada en la
+   evidencia. El juez es un componente del arnés, NO una regla de dominio, y su
+   veredicto NUNCA sustituye a un scorer determinista.
+3. **Pruebas 100 % offline**: las pruebas unitarias del arnés viven en `tests/` y
+   NO DEBEN invocar Gemini, Docker ni un servidor MLflow; usan dobles de prueba y
+   fixtures. `uv run pytest` DEBE pasar sin clave, sin red y sin contenedores
+   (Principio VII).
+4. **Auditoría humana periódica**: la señal del juez DEBE contrastarse con una
+   muestra revisada por personas. Cada corrida registra su evidencia en
+   `EVALS_LOG.md` —fecha, modelo del juez, golden, métricas y muestra revisada—;
+   el acuerdo simple se complementa con Kappa de Cohen cuando casi todos los
+   veredictos son `"yes"`, porque un acuerdo alto sobre una clase dominante no
+   demuestra discriminación.
+
+**Razón**: el juez comparte familia con el agente y tiende a la indulgencia y a la
+auto-preferencia, mientras que un golden pequeño con veredictos casi unánimes
+infla el acuerdo simple. La combinación de scorers exactos, juez con rúbrica y
+calibración humana es lo que distingue una mejora real de una coincidencia
+(ADR-012).
+
 ## Restricciones Adicionales
 
 ### Invariantes de SLA
@@ -472,4 +537,4 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 esta Constitución describe obligaciones. Ante conflicto, prevalece la
 Constitución.
 
-**Version**: 1.4.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-01
+**Version**: 1.5.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-07

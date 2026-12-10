@@ -22,3 +22,4 @@ extend = "../../pyproject.toml"
 "langchain_core" = { msg = "El dominio no puede depender de frameworks de agentes." }
 "langchain_google_genai" = { msg = "El dominio no puede depender de proveedores LLM." }
 "pgvector" = { msg = "El dominio no puede depender de extensiones vectoriales de BD." }
+"mlflow" = { msg = "El dominio no puede depender de MLflow ni del código de evaluación de evals/." }

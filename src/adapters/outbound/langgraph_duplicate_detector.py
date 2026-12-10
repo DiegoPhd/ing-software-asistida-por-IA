@@ -30,7 +30,7 @@ from src.domain.triage_rules import assess_duplicates, classify_impact
 LIMITE_CANDIDATOS = 5
 SIMILITUD_MINIMA = 0.50
 MAX_SNIPPET_PROMPT = 400
-MODELO_LLM_POR_DEFECTO = "gemini-2.5-flash"
+MODELO_LLM_POR_DEFECTO = "gemini-3.5-flash-lite"
 TIEMPO_MAXIMO_LLM_SEGUNDOS = 15
 
 ESTRATEGIA_SEMANTICA = "semantic_verified"

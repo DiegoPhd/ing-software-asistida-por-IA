@@ -3,7 +3,7 @@
 > **Normativa:** `docs/constitution.md` consolida los invariantes del dominio, la
 > arquitectura hexagonal (ADR-003) y la gobernanza técnica. Este archivo es la guía
 > operativa del repositorio; si hay conflicto, prevalece la Constitución (versión
-> **1.4.0**).
+> **1.5.0**).
 
 ## What this repo is
 `IncidentOps` starter project for ISIA Week 1: a small Python 3.10 exercise that grew into a hexagonal layout for triage (H001), the active-incidents summary (H002) and the persistent lifecycle with duplicates and per-incident SLA (H003), with FastAPI + Typer over SQLite. `tiktoken` is used by the context audit. Each "reto" is a graded exercise.
@@ -17,6 +17,8 @@ H004 adds the PostgreSQL adaptor plus the container runtime: `src/adapters/outbo
 H005 adds the semantic layer and the third inbound adapter: `src/adapters/outbound/pgvector_semantic_store.py` (`PgVectorIncidentSemanticStore` over the derived `incident_embeddings` table, behind `IncidentSemanticSearchPort`), `src/adapters/outbound/langgraph_duplicate_detector.py` (`LangGraphDuplicateDetector` with `HeuristicDuplicateDetector` as deterministic reserve, behind `DuplicateDetectorPort`), `IncidentService.search_similar_incidents` (read-only), the `GEMINI_API_KEY` branch in `factory.py`, and `src/adapters/inbound/mcp_server.py` as a stdio MCP adapter with six tools. Evidence: ADR-010 and `specs/005-semantic-incident-index/README.md`.
 
 H006 adds agentic triage with historical context: `TriageClassifierPort` in `src/application/ports.py`, `src/adapters/outbound/langgraph_triage_agent.py` (`LangGraphTriageAgent` with a three-node graph and `RuleBasedTriageClassifier` as deterministic facade), the `GEMINI_API_KEY` classifier matrix in `factory.py`, `TriageResult.strategy`/`similar_incident_ids`, `IncidentCreationResult.triage_strategy`/`similar_incident_ids`, the shared `src/adapters/inbound/triage_contract.py`, `TRIAGE_SOLICITUD_INVALIDA` (422), and the function-scoped autouse fixture in `tests/conftest.py` that removes `GEMINI_API_KEY`/`GEMINI_MODEL`/`GEMINI_EMBEDDING_MODEL` and pins `DATABASE_URL=sqlite:///:memory:`. Evidence: ADR-011 and `specs/006-langgraph-triage-agent/plan.md`.
+
+H007 adds the Semana 4 evaluation harness, deliberately outside `src/`: `evals/` composes the existing adapters and scorers to measure the duplicate detector offline. It holds the eight-case golden dataset `evals/datasets/dedup_golden.json` (two `duplicado_lexico`, two `duplicado_parafraseado`, two `falso_positivo` and two `unico`, each with `expectations` and `notes`), the two deterministic scorers `duplicate_decision_exact` and `short_circuit_strategy` plus the `dedup_rationale_groundedness` LLM judge in `evals/scorers/dedup_scorers.py`, and the two MLflow runs `dedup_heuristic_baseline` (`HeuristicDuplicateDetector`) vs `dedup_langgraph_agent` (`LangGraphDuplicateDetector`) that `evals/run_dedup_eval.py` executes over the same golden. `evals/seed_corpus.py` seeds the corpus on the disposable `db-eval`; `evals/inspect_eval.py` renders the per-case Markdown report.
 
 ## Commands (run from the repo root)
 - `uv sync`
@@ -35,6 +37,11 @@ H006 adds agentic triage with historical context: `TriageClassifierPort` in `src
 - `uv run python tools/verify_runtime.py --compose [--resiliencia]` (requires Docker)
 - `uv run python -m src.adapters.outbound.sqlite_repository --records 10000 --iterations 20`
 - `uv run python tools/benchmark_summary.py --records 10000 --iterations 20`
+- `docker compose --profile eval up -d db-eval mlflow` (entorno de evaluación: PostgreSQL en 5433 y MLflow en 5000)
+- `uv run --env-file .env python -m evals.seed_corpus` (valida `EVAL_DATABASE_URL`, resetea y siembra los 8 incidentes en `db-eval`)
+- `uv run --env-file .env python -m evals.run_dedup_eval [--skip-judge]` (las dos corridas de MLflow; `--skip-judge` omite el juez LLM)
+- `uv run --env-file .env python -m evals.inspect_eval --experiment incidentops-dedup-evals [--output evals/dedup_report.md]` (informe Markdown a `stdout` y, opcionalmente, a archivo)
+- `uv run ruff check src/ evals/ tests/`
 
 `[tool.uv] package = false` and all imports are absolute (`from src.models import ...` only for the retired legacy; new code uses `from src.domain...`), so module paths only resolve from the repo root. Ignore the README's `week-1/starter-project` path; this repo root is the starter project.
 
@@ -60,6 +67,9 @@ Ruff is configured in `pyproject.toml` (`target-version = "py310"`, `select = ["
 - There is no SQLite→PostgreSQL data migration and no versioned migrations; schema creation stays lazy and idempotent.
 - Publishing the database on `5432:5432` is deliberate: the local MCP server (`uv run ...`) and the container API must reach the same PostgreSQL. Do not close the port again to "restore" ADR-008: that document still describes the `postgres:16-alpine` + internal-only-port topology and is stale on this point.
 - `CONTEXT_LOG.md` and the earliest README sections (Semana 1/2) describe earlier states. Trust the code, the ADRs and `specs/` over old prose.
+- `evals/` is an offline/experimental harness: it does not participate in the alta, never writes the operational `incidentops` database and no layer of `src/` may import it. Its corpus, golden and report are evidence, not domain rules.
+- `"mlflow"` is banned in `src/domain/`, `src/application/` and `src/adapters/inbound/` (Ruff `TID251`): the evaluation harness composes the adapters and never leaks back into those layers.
+- The Week 4 ADR and its Spec Kit pipeline are left for the autonomous work; do not document them here.
 
 ## Architecture gotchas
 - H006 layout: `src/domain/` (entidades y reglas puras) → `src/application/` (`IncidentService`, `ValidationError`, `DataInconsistencyError`, `IncidentAlreadyExistsError`, `IncidentNotFoundError`, `SemanticStoreUnavailableError`, `ClockPort`, `IncidentRepositoryPort`, `IncidentSemanticSearchPort`, `DuplicateDetectorPort`, `TriageClassifierPort`) → `src/adapters/inbound/{api,cli.py,mcp_server.py,summary_contract.py,temporal_contract.py,lifecycle_contract.py,triage_contract.py,health_contract.py,problem.py}` and `src/adapters/outbound/{sqlite_repository.py,postgres_repository.py,pgvector_semantic_store.py,langgraph_duplicate_detector.py,langgraph_triage_agent.py,system_clock.py,factory.py}`.
@@ -81,6 +91,13 @@ Ruff is configured in `pyproject.toml` (`target-version = "py310"`, `select = ["
 - Duplicate rule: active candidates only, same component, distinct id, non-empty `raw_text`; `SequenceMatcher` on lowercased text ≥ 0.75 and `0 <= delta <= ventana(severity del más antiguo)` (P0 1, P1 2, P2 3, P3 4 days). `duplicate_of` lists only previous equivalents in `(created_at, incident_id)` order; the key is the oldest original's `duplicate_group_key or incident_id`. Alerts never modify previous incidents.
 - SLA invariants: P0 60 min and P1 240 min run 24x7; P2 480 min and P3 1440 min count only Mon-Fri 08:00-18:00; holidays are a documented TODO. Escalation triggers at `int(allowed * 0.75)`, requires an active state, and breach is strictly `elapsed > allowed`.
 - Triage (H001) is stateless and processes a single report: no clock, no persistence, no batch. Impact-based severity takes precedence P0 → P1 → P2 → P3 with P2 as default; component/team come from the closed catalog in `src/domain/severity.py`, and the order of component checks is part of the contract (payments beats gateway).
+- The Week 4 stack in `docker-compose.yml` lives under `profiles: ["eval"]` and does not touch `db`/`api`: `db-eval` (`pgvector/pgvector:pg16`, host `5433:5432`, database `incidentops_eval`, volume `postgres_eval_data`) and `mlflow` (`ghcr.io/mlflow/mlflow:v3.18.0`, `5000:5000`, SQLite backend plus artifacts in the `mlflow_data` volume). `docker compose up -d --build --wait` still starts only `db` and `api`, so `tools/verify_runtime.py` is unaffected.
+- `EVAL_DATABASE_URL` and `MLFLOW_TRACKING_URI` are read only by `evals/`; `src/` never interprets them. `resolve_eval_database_url` rejects a DSN that is not `postgresql`, whose database name does not end in `_eval`, or that resolves to the same database as `DATABASE_URL`, and its errors never quote credentials.
+- `evals/seed_corpus.py` seeds exactly eight incidents into `db-eval` (`INC-1001`–`INC-1005`, `INC-1007`, `INC-1009`, `INC-1010`), deliberately excludes `INC-1006` and `INC-1008` (they are duplicate inputs in the golden of `INC-1001` and `INC-1003`), and keeps `duplicate_group_key="payments-gateway:http-502-outage"` only on `INC-1001`. It persists the corpus before indexing it.
+- The real strategy vocabulary is `semantic_verified`, `semantic_short_circuit` and `heuristic_fallback`: the golden's `expected_agent_strategy` and `short_circuit_strategy` use `semantic_verified`/`semantic_short_circuit`, never `langgraph_semantic_agent`, and `heuristic_fallback` always scores `no` because it means the deterministic reserve decided.
+- `predict_fn` in `evals/run_dedup_eval.py` pins `created_at=REFERENCE_CREATED_AT` (`2026-11-05T18:00:00`) so the seeded corpus is always previous to the evaluated case and the H003 severity window is reproducible; do not restore `datetime.now()`.
+- `uv run ruff check src/ evals/ tests/` is the lint command for the whole deliverable and includes `tests/` because the Week 4 tests import `evals.*`; the unused import in `tests/adapters/test_mcp_server.py` was already removed, so it passes clean.
+- `evals/dedup_report.md` and `evals/reports/` are Git-ignored: the Markdown report is a generated artifact, never a source of truth.
 
 ## Conventions
 - Code, docstrings, and docs are in Spanish; keep them that way.

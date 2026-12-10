@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://incidentops.local/contracts/h007/triage_golden.schema.json",
+  "title": "Golden de evaluación del triaje",
+  "description": "Contrato del dataset estático de diez casos que compara RuleBasedTriageClassifier con LangGraphTriageAgent. Sólo case_id, category, inputs y expectations; el dataset no se persiste en ninguna base.",
+  "type": "array",
+  "minItems": 10,
+  "maxItems": 10,
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["case_id", "category", "inputs", "expectations"],
+    "properties": {
+      "case_id": {
+        "type": "string",
+        "pattern": "^TRIAGE-(0[1-9]|10)$",
+        "description": "Identificador único del caso, TRIAGE-01 a TRIAGE-10."
+      },
+      "category": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Etiqueta legible de la intención del caso; no se publica como input."
+      },
+      "inputs": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["incident_id", "raw_text"],
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "pattern": "^TRIAGE-(0[1-9]|10)$",
+            "description": "Debe coincidir con case_id."
+          },
+          "raw_text": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Reporte evaluado. En TRIAGE-01 a TRIAGE-07 es literal de data/sample_incidents.json."
+          }
+        }
+      },
+      "expectations": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "recommended_team",
+          "expected_agent_strategy",
+          "notes"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": ["P0", "P1", "P2", "P3"],
+            "description": "Severidad verdadera por impacto."
+          },
+          "recommended_team": {
+            "type": "string",
+            "enum": [
+              "Backend-Core",
+              "Security-IAM",
+              "Data-DBA",
+              "Platform-SRE",
+              "otros"
+            ],
+            "description": "Equipo del catálogo cerrado de src/domain/severity.py."
+          },
+          "expected_agent_strategy": {
+            "type": "string",
+            "const": "langgraph_agent",
+            "description": "Estrategia que debe publicar la vía agéntica."
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Explica la intención del caso y las limitaciones conocidas; el juez puede citarla."
+          }
+        }
+      }
+    }
+  }
+}

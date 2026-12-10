@@ -15,3 +15,8 @@ build/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Entorno de evaluación (Semana 4): artefactos generados, no versionados.
+evals/dedup_report.md
+evals/triage_report.md
+evals/reports/

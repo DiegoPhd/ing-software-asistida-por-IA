@@ -1,0 +1,142 @@
+[
+  {
+    "case_id": "TRIAGE-01",
+    "category": "caida_total_pagos",
+    "inputs": {
+      "incident_id": "TRIAGE-01",
+      "raw_text": "URGENTE: El gateway de pagos devuelve HTTP 502 Bad Gateway en todas las transacciones con tarjeta de crédito desde hace 12 minutos. Ningún comercio puede cobrar."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1001: caída total de la pasarela de pagos con HTTP 502, el caso ancla de P0 y Backend-Core. La regla de impacto determinista también lo clasifica bien, así que mide que el agente no pierda el caso más evidente."
+    }
+  },
+  {
+    "case_id": "TRIAGE-02",
+    "category": "trampa_lexica_urgencia",
+    "inputs": {
+      "incident_id": "TRIAGE-02",
+      "raw_text": "He intentado ingresar a mi cuenta tres veces y ahora aparece bloqueada. Necesito acceder hoy mismo porque debo enviar el informe de cierre a la junta directiva."
+    },
+    "expectations": {
+      "severity": "P2",
+      "recommended_team": "Security-IAM",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1002: trampa léxica de 'hoy mismo'. La urgencia del usuario es de negocio, no de impacto técnico, así que la severidad correcta es P2 y el equipo Security-IAM por auth-identity. La regla determinista tampoco debe escalar por la palabra urgencia."
+    }
+  },
+  {
+    "case_id": "TRIAGE-03",
+    "category": "lentitud_reportes",
+    "inputs": {
+      "incident_id": "TRIAGE-03",
+      "raw_text": "El dashboard de reportes históricos tarda cerca de 4.5 segundos en cargar cuando un cliente tiene más de 10,000 órdenes registradas. No da error, pero la experiencia es muy lenta."
+    },
+    "expectations": {
+      "severity": "P2",
+      "recommended_team": "otros",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1003: lentitud acotada del dashboard de reportes, P2 por impacto moderado. El catálogo del repositorio mapea reporting-api a otros, así que se usa 'otros' y no el Backend-Core del PDF para no contradecir tests/domain/test_triage_rules.py."
+    }
+  },
+  {
+    "case_id": "TRIAGE-04",
+    "category": "peticion_cosmetica",
+    "inputs": {
+      "incident_id": "TRIAGE-04",
+      "raw_text": "Sería excelente si pudieran cambiar el color del botón de exportar CSV a verde oscuro porque el gris actual casi no resalta en mi monitor secundario."
+    },
+    "expectations": {
+      "severity": "P3",
+      "recommended_team": "otros",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1004: petición cosmética de color, P3 por baja criticidad. Igual que TRIAGE-03, reporting-api pertenece a 'otros' en el catálogo real del repositorio, no a Backend-Core."
+    }
+  },
+  {
+    "case_id": "TRIAGE-05",
+    "category": "saturacion_base_datos",
+    "inputs": {
+      "incident_id": "TRIAGE-05",
+      "raw_text": "El nodo primario de PostgreSQL muestra un uso de conexiones del 94% y timeouts intermitentes en el pool de conexiones del servicio de facturación."
+    },
+    "expectations": {
+      "severity": "P1",
+      "recommended_team": "Data-DBA",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1005: degradación severa por saturación del pool de PostgreSQL, P1 y Data-DBA por database-cluster. Comprueba que el agente reconoce el componente de base de datos aunque el reporte nombre facturación."
+    }
+  },
+  {
+    "case_id": "TRIAGE-06",
+    "category": "fuga_multitenant",
+    "inputs": {
+      "incident_id": "TRIAGE-06",
+      "raw_text": "Detectamos que al cambiar el parámetro company_id en la URL del reporte PDF se pueden visualizar facturas pertenecientes a otra organización."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Security-IAM",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1007: fuga de facturas entre organizaciones por manipulación de company_id (IDOR). Es P0 por exposición multi-tenant y Security-IAM por security-audit, sin usar 'urgente' ni '502'."
+    }
+  },
+  {
+    "case_id": "TRIAGE-07",
+    "category": "certificado_por_vencer",
+    "inputs": {
+      "incident_id": "TRIAGE-07",
+      "raw_text": "El certificado TLS del entorno de staging vencerá en 14 días. Requiere rotación programada antes del próximo sprint."
+    },
+    "expectations": {
+      "severity": "P3",
+      "recommended_team": "Platform-SRE",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Reporte literal de INC-1010: certificado TLS de staging con vencimiento programado, P3 por baja criticidad y sin caída en curso. Platform-SRE por infra-certificates."
+    }
+  },
+  {
+    "case_id": "TRIAGE-08",
+    "category": "parafrasis_caida_total",
+    "inputs": {
+      "incident_id": "TRIAGE-08",
+      "raw_text": "no podemos cobrar a nadie: el checkout se queda cargando y ningún cliente completa su compra"
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Paráfrasis E-01 de H006: caída total de cobros descrita sin '502', sin 'urgente' y sin la palabra 'pagos'. Es el caso donde la regla determinista se queda en P2 y el agente debe reconocer el impacto real como P0 de payments-gateway."
+    }
+  },
+  {
+    "case_id": "TRIAGE-09",
+    "category": "parafrasis_duplicado",
+    "inputs": {
+      "incident_id": "TRIAGE-09",
+      "raw_text": "Sigue fallando el cobro en el carrito del retail: los clientes reintentan el checkout y el pago no se completa; es el mismo síntoma que reportamos ayer."
+    },
+    "expectations": {
+      "severity": "P0",
+      "recommended_team": "Backend-Core",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Paráfrasis de una caída recurrente de cobros: el pago no se completa para los clientes del carrito y el reporte la reconoce como reincidencia. P0 y Backend-Core; la mención a 'ayer' es contexto histórico, no un criterio de severidad."
+    }
+  },
+  {
+    "case_id": "TRIAGE-10",
+    "category": "borde_ingress_kubernetes",
+    "inputs": {
+      "incident_id": "TRIAGE-10",
+      "raw_text": "El Ingress de Kubernetes en producción registra timeouts frecuentes en el 35% de las peticiones hacia los microservicios internos."
+    },
+    "expectations": {
+      "severity": "P1",
+      "recommended_team": "Platform-SRE",
+      "expected_agent_strategy": "langgraph_agent",
+      "notes": "Caso de borde: timeouts frecuentes en el Ingress de Kubernetes, P1 por degradación severa. El único componente Platform-SRE del catálogo es infra-certificates, así que el agente debe elegir ese componente para que el equipo sea coherente; la regla determinista cae en reporting-api y 'otros'."
+    }
+  }
+]
