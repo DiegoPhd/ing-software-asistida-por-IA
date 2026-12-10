@@ -111,7 +111,7 @@ automático en REST, CLI y MCP.
   con `strategy="heuristic_fallback"` en los tres canales.
 - **Estado**: pendiente de entrega; el hito aún no se ha cerrado.
 
-## H007 · Evaluación sistemática de agentes (Graders & Evals) — En curso
+## H007 · Evaluación sistemática de agentes (Graders & Evals) — Entregado (2026-12-09)
 
 Disponer de una suite reproducible que compare cuantitativamente los clasificadores deterministas
 heredados frente a los agentes LangGraph en métricas exactas y calidad de justificación
@@ -121,7 +121,8 @@ heredados frente a los agentes LangGraph en métricas exactas y calidad de justi
 - **Listo cuando**: el perfil `eval` (`db-eval` + `mlflow`) está operativo, las suites de duplicados
   y triaje corren contra `db-eval`, los scorers deterministas y el juez publican métricas
   comparables, y `EVALS_LOG.md` registra la calibración humano-vs-juez.
-- **Entregado**: pendiente; se cierra con ADR-012, la feature 007 y `EVALS_LOG.md`.
+- **Entregado**: ADR-012, la feature 007 y `EVALS_LOG.md`, con las suites de duplicados y triaje
+  corriendo sobre `db-eval`.
 - **Deuda deliberada**: backend SQLite de MLflow sin alta disponibilidad; juez con el mismo modelo
   que el agente; sin observabilidad en vivo.
 
