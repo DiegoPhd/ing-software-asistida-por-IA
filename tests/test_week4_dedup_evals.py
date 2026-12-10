@@ -516,10 +516,10 @@ def test_resolve_judge_model_prioriza_el_argumento_y_respeta_el_prefijo(
     monkeypatch.setenv(JUDGE_MODEL_ENV_VAR, "gemini-2.0-flash")
 
     assert resolve_judge_model() == "gemini:/gemini-2.0-flash"
-    assert resolve_judge_model("gemini-2.5-flash") == "gemini:/gemini-2.5-flash"
+    assert resolve_judge_model("gemini-3.5-flash-lite") == "gemini:/gemini-3.5-flash-lite"
     assert (
-        resolve_judge_model("gemini:/gemini-2.5-flash")
-        == "gemini:/gemini-2.5-flash"
+        resolve_judge_model("gemini:/gemini-3.5-flash-lite")
+        == "gemini:/gemini-3.5-flash-lite"
     )
 
     monkeypatch.delenv(JUDGE_MODEL_ENV_VAR, raising=False)
@@ -529,10 +529,10 @@ def test_resolve_judge_model_prioriza_el_argumento_y_respeta_el_prefijo(
 def test_build_dedup_rationale_judge_construye_sin_red_ni_credenciales() -> None:
     assert os.getenv("GEMINI_API_KEY") is None
 
-    juez = build_dedup_rationale_judge(judge_model="gemini-2.5-flash")
+    juez = build_dedup_rationale_judge(judge_model="gemini-3.5-flash-lite")
 
     assert isinstance(juez, Judge)
-    assert juez.model == "gemini:/gemini-2.5-flash"
+    assert juez.model == "gemini:/gemini-3.5-flash-lite"
     assert juez.name == JUDGE_NAME
     # Sin `GEMINI_JUDGE_MODEL` en el entorno, el modelo es el de por defecto.
     assert build_dedup_rationale_judge().model == f"gemini:/{DEFAULT_JUDGE_MODEL}"
