@@ -21,6 +21,7 @@ from typing import Any, Callable, List, Optional, Tuple, TypedDict, get_args
 
 from pydantic import BaseModel, Field
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.application.ports import IncidentSemanticSearchPort
 from src.domain.models import SimilarIncidentMatch
 from src.domain.severity import COMPONENT_TEAM, SeverityLevel, team_for_component
@@ -161,6 +162,9 @@ class LangGraphTriageAgent:
         llm_factory: Optional[Callable[[], Any]] = None,
         retrieval_timeout: float = TIEMPO_MAXIMO_RECUPERACION_SEGUNDOS,
     ) -> None:
+        # Trazabilidad opt-in antes de compilar: `autolog` debe parchear
+        # LangChain antes de que el grafo exista. Apagada es un no-op.
+        configure_mlflow_tracing()
         self._semantic_store = semantic_store
         self._llm_factory = llm_factory or self._construir_llm
         self._retrieval_timeout = retrieval_timeout

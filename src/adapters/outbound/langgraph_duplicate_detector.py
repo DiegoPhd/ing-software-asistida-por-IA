@@ -16,6 +16,7 @@ from typing import Any, Callable, List, Optional, Tuple, TypedDict
 
 from pydantic import BaseModel, Field
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.application.ports import (
     IncidentRepositoryPort,
     IncidentSemanticSearchPort,
@@ -161,6 +162,9 @@ class LangGraphDuplicateDetector:
         *,
         llm_factory: Optional[Callable[[], Any]] = None,
     ) -> None:
+        # Trazabilidad opt-in antes de compilar: `autolog` debe parchear
+        # LangChain antes de que el grafo exista. Apagada es un no-op.
+        configure_mlflow_tracing()
         self._semantic_store = semantic_store
         self._heuristic = HeuristicDuplicateDetector(repository)
         self._llm_factory = llm_factory or self._construir_llm
