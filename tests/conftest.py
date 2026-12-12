@@ -30,9 +30,10 @@ def entorno_offline(monkeypatch: pytest.MonkeyPatch) -> None:
     clave o un DSN concreto los vuelven a fijar con `monkeypatch` dentro del
     propio test; `monkeypatch` restaura el entorno original al terminar.
     También borra `GEMINI_JUDGE_MODEL`, `EVAL_DATABASE_URL`,
-    `MLFLOW_TRACKING_URI` y `MLFLOW_TRACING_ENABLED`: las pruebas de la Semana 4
-    no deben depender de un juez configurado, de una base `_eval`, de un MLflow
-    real ni de la traza opt-in del runtime.
+    `MLFLOW_TRACKING_URI`, `MLFLOW_TRACING_ENABLED` e `INCIDENTOPS_MCP_READONLY`:
+    las pruebas de las Semanas 4 y 5 no deben depender de un juez configurado, de
+    una base `_eval`, de un MLflow real, de la traza opt-in del runtime ni del
+    modo solo lectura del canal MCP.
     """
     for nombre in (
         "GEMINI_API_KEY",
@@ -43,6 +44,8 @@ def entorno_offline(monkeypatch: pytest.MonkeyPatch) -> None:
         "EVAL_DATABASE_URL",
         "MLFLOW_TRACKING_URI",
         "MLFLOW_TRACING_ENABLED",
+        # Semana 5: el canal MCP arranca siempre con escritura habilitada.
+        "INCIDENTOPS_MCP_READONLY",
     ):
         monkeypatch.delenv(nombre, raising=False)
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
