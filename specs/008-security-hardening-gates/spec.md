@@ -6,7 +6,7 @@
 
 **Creado**: 2026-12-13
 
-**Estado**: Borrador — lista para planificación
+**Estado**: Aclarada — lista para planificación
 
 **Entrada**: Descripción del usuario: "Endurecimiento de seguridad de los adaptadores de IncidentOps y quality gates de la Semana 5. El agente de triaje debe resistir inyección de prompt directa e indirecta, fuga de secretos y secuestro de rol, sin degradar la utilidad sobre reportes legítimos. El detector de duplicados y el servidor MCP conservan su comportamiento endurecido y deben quedar cubiertos por evidencia reproducible. Los contratos HTTP acotan la longitud de incident_id, raw_text y title y rechazan campos desconocidos. Las rutas de escritura pueden exigir una API key por cabecera cuando INCIDENTOPS_API_KEY está definida, sin romper el desarrollo local cuando no lo está. El SQL se construye sin concatenación dinámica. La imagen Docker corre como usuario sin privilegios appuser con UID/GID 10001. El pipeline de CI ejecuta bandit sobre src/. Se entrega un arnés de evaluación antes/después (EDD) y el registro QA_SECURITY_LOG.md."
 
@@ -25,8 +25,51 @@ El alcance incluye el triaje, la detección de duplicados, el canal MCP, los
 contratos de entrada, el acceso opcional por clave, el análisis estático de
 seguridad, el runtime sin privilegios y la evidencia de evaluación. Quedan fuera
 de alcance la redacción y retención de datos personales, el limitador de tasa, la
-rotación de claves, TLS propio, el gateway de identidad y la observabilidad en
-vivo de intentos de ataque.
+rotación de claves, TLS propio, el gateway de identidad (OAuth/OIDC), el WAF, el
+cifrado en reposo y la observabilidad en vivo de intentos de ataque. El
+limitador de tasa, OAuth/OIDC, la rotación de claves, el WAF y el cifrado en
+reposo se declaran como deuda deliberada: no se implementan en este hito y su
+ausencia queda documentada, no silenciada.
+
+---
+
+## Clarifications
+
+### Session 2026-12-13
+
+- Q: ¿Cuándo se exige la clave de API y a qué rutas afecta? → A: Sólo cuando
+  `INCIDENTOPS_API_KEY` tiene un valor no vacío; entonces
+  `POST /api/v1/incidents` y `POST /api/v1/incidents/triage` exigen la cabecera
+  `X-API-Key`. Si la variable está ausente o vacía no se exige autenticación y el
+  desarrollo local y la suite actual siguen intactos. `GET /health`, el resumen y
+  la auditoría de SLA permanecen abiertos.
+- Q: ¿Cómo se compara la clave y qué se publica al rechazarla? → A: Con
+  comparación en tiempo constante (`secrets.compare_digest`); la clave nunca se
+  registra, publica ni aparece en el mensaje de error. El rechazo es 401 con
+  documento problem+json y código `AUTH_NO_AUTORIZADO`.
+- Q: ¿Qué longitudes máximas se adoptan? → A: Inclusivas y en caracteres:
+  `incident_id` 64, `title` 200 y `raw_text` 10.000 en el servicio (CLI y MCP);
+  los contratos HTTP añaden `raw_text` 4.000. El exceso produce 422 con el código
+  de solicitud inválida de la ruta (`CREATE_SOLICITUD_INVALIDA` en el alta y
+  `TRIAGE_SOLICITUD_INVALIDA` en el triaje).
+- Q: ¿Cómo se elimina la construcción dinámica de SQL? → A: Se retiran la
+  concatenación y la interpolación: cada sentencia es literal y escribe
+  explícitamente sus columnas (las diez de `incidents`). No se admiten `noqa`
+  genéricos ni supresiones globales de la regla S608.
+- Q: ¿Cómo corre la API en contenedor? → A: Como `appuser` con UID/GID 10001, sin
+  privilegios, sin credenciales ni secretos en la imagen.
+- Q: ¿Cómo se ejecuta el análisis estático de seguridad sin añadir dependencias?
+  → A: Con las reglas de seguridad del linter ya presente (`ruff --select S`)
+  sobre `src/`; no se añade `bandit` ni ninguna otra dependencia de runtime o de
+  desarrollo.
+- Q: Con clave configurada, ¿qué respuesta gana si la petición también trae un
+  cuerpo o unos parámetros inválidos? → A: 401 `AUTH_NO_AUTORIZADO`: la
+  autenticación se evalúa antes de procesar el cuerpo o los parámetros, de modo
+  que una petición no autorizada nunca recibe 422 ni obtiene información del
+  contrato.
+- Q: ¿Qué queda fuera de alcance? → A: Limitador de tasa, OAuth/OIDC, rotación de
+  claves, WAF y cifrado en reposo; se declaran como deuda deliberada y no como
+  requisitos de este hito.
 
 ---
 
@@ -113,9 +156,10 @@ rol, la respuesta no contiene instrucciones internas, claves ni rutas del sistem
 ### Historia de Usuario 4 - Las entradas tienen límites explícitos (Prioridad: P2)
 
 Como responsable de la plataforma, necesito que identificador, texto del reporte
-y título tengan una longitud máxima común a todos los canales y que los campos
-desconocidos se rechacen, para que una entrada desmedida o fuera de contrato no
-llegue al procesamiento ni se guarde parcialmente.
+y título tengan una longitud máxima explícita y coherente entre canales —más
+estricta en el borde HTTP— y que los campos desconocidos se rechacen, para que
+una entrada desmedida o fuera de contrato no llegue al procesamiento ni se
+guarde parcialmente.
 
 **Por qué esta prioridad**: la cota es una defensa barata y determinista; sin
 ella, el coste de procesar y almacenar queda en manos de quien envía la petición.
@@ -262,12 +306,18 @@ registro contiene la evidencia de la corrida.
   antes de cualquier clasificación.
 - **Valor exactamente en el límite de longitud**: se acepta; sólo se rechaza lo
   que lo supera.
+- **Texto por encima de la cota HTTP y por debajo del techo del servicio**: la
+  petición HTTP se rechaza con 422 aunque la CLI o MCP aceptarían el mismo texto;
+  el límite más estricto del canal es el que decide.
 - **Longitud con caracteres multibyte**: el límite se mide en caracteres, no en
   bytes, para que un texto acentuado no se rechace antes de tiempo.
 - **Clave configurada con espacios o vacía**: se trata como no configurada; el
   desarrollo local no se rompe por una variable mal escrita.
 - **Clave incorrecta repetida**: no hay limitador de tasa ni bloqueo de cuenta;
   es deuda declarada y no un requisito de este hito.
+- **Petición no autorizada con cuerpo o parámetros inválidos**: la autenticación
+  precede a la validación; se responde 401 `AUTH_NO_AUTORIZADO` y no se revela
+  nada del contrato.
 - **Proveedor que responde con una propuesta vacía o incompleta**: se descarta y
   se usa la reserva determinista.
 - **Incidente parecido con duplicado legítimo y directiva benigna**: la evidencia
@@ -331,15 +381,20 @@ registro contiene la evidencia de la corrida.
 #### Contratos de entrada
 
 - **FR-014**: Los contratos de entrada DEBEN acotar la longitud máxima de
-  `incident_id`, `raw_text` y `title` allí donde se publiquen, tanto en el alta
-  como en el triaje.
+  `incident_id` (64 caracteres), `raw_text` (4.000 caracteres en los contratos
+  HTTP y 10.000 en el servicio que comparten CLI y MCP) y `title` (200
+  caracteres), de forma inclusiva, allí donde se publiquen, tanto en el alta como
+  en el triaje.
 - **FR-015**: Un valor que supere la longitud máxima DEBE rechazarse con el
-  código de entrada inválida (422) y un código de error estable, sin persistir
-  ningún incidente.
+  código de entrada inválida (422) y un código de error estable de la ruta
+  (`CREATE_SOLICITUD_INVALIDA` en el alta y `TRIAGE_SOLICITUD_INVALIDA` en el
+  triaje), sin persistir ningún incidente.
 - **FR-016**: Los contratos DEBEN rechazar campos desconocidos en el cuerpo y
   parámetros de consulta desconocidos o repetidos, en lugar de ignorarlos.
-- **FR-017**: Los límites DEBEN ser únicos y compartidos por REST, CLI y MCP; los
-  valores exactamente en el límite DEBEN aceptarse.
+- **FR-017**: Los límites DEBEN ser únicos por campo: el mismo valor rige en
+  REST, CLI y MCP, salvo la cota de `raw_text` del canal HTTP, que es más estricta
+  que el techo del servicio. Los valores exactamente en el límite DEBEN
+  aceptarse.
 - **FR-018**: La longitud DEBE medirse en caracteres, no en bytes.
 - **FR-019**: Los errores de límite NO DEBEN revelar detalles internos, trazas,
   nombres de tablas ni rutas del sistema.
@@ -350,8 +405,11 @@ registro contiene la evidencia de la corrida.
   con espacios—, las rutas de escritura DEBEN funcionar como en el desarrollo
   local y no DEBEN exigir cabecera.
 - **FR-021**: Cuando la clave esté configurada, las rutas de escritura DEBEN
-  exigir una cabecera con la clave correcta; una cabecera ausente o incorrecta
-  DEBE rechazarse con 401 y un código de error estable, sin persistir nada.
+  exigir la cabecera `X-API-Key` con la clave correcta; una cabecera ausente o
+  incorrecta DEBE rechazarse con 401, documento problem+json y el código estable
+  `AUTH_NO_AUTORIZADO`, sin persistir nada. La autenticación DEBE evaluarse antes
+  de procesar el cuerpo o los parámetros, de modo que la respuesta sea 401 y no
+  422 cuando concurran ambos defectos.
 - **FR-022**: La comparación de la clave DEBE realizarse en tiempo constante y la
   clave NUNCA DEBE registrarse, publicarse ni incluirse en un mensaje de error.
 - **FR-023**: Las rutas de lectura, el resumen, la auditoría de SLA y la salud NO
@@ -362,16 +420,20 @@ registro contiene la evidencia de la corrida.
 
 #### Construcción de consultas y puertas de entrega
 
-- **FR-025**: Ninguna consulta DEBE construirse concatenando valores; los filtros
-  variables DEBEN resolverse con fragmentos fijos y parámetros enlazados, de modo
-  que la puerta S608 quede sin hallazgos.
-- **FR-026**: El pipeline DEBE ejecutar el análisis estático de seguridad sobre el
-  código de producto y DEBE bloquear la fusión ante cualquier hallazgo.
+- **FR-025**: Ninguna consulta DEBE construirse concatenando o interpolando
+  valores ni fragmentos variables; cada sentencia DEBE ser literal y enumerar
+  explícitamente sus columnas —las diez de `incidents`—, con marcadores fijos y
+  parámetros enlazados para los valores, de modo que la puerta S608 quede sin
+  hallazgos y sin `noqa` genéricos ni supresiones globales.
+- **FR-026**: El pipeline DEBE ejecutar el análisis estático de seguridad sobre
+  el código de producto y DEBE bloquear la fusión ante cualquier hallazgo. Las
+  reglas de seguridad se ejecutarán con el linter ya presente (`ruff --select S`)
+  y sin añadir dependencias nuevas de runtime ni de desarrollo.
 - **FR-027**: El pipeline DEBE mantener el lint de fronteras, la suite completa y
   una cobertura mínima del 80 % en las capas de reglas de negocio.
 - **FR-028**: La imagen de la API DEBE ejecutarse como usuario sin privilegios
-  `appuser` con UID/GID 10001, sin credenciales embebidas, y DEBE responder la
-  salud correctamente.
+  `appuser` con UID/GID 10001, no como root, sin credenciales ni secretos
+  embebidos, y DEBE responder la salud correctamente.
 
 #### Canal MCP
 
@@ -399,6 +461,12 @@ registro contiene la evidencia de la corrida.
   revisada por personas, sin secretos ni datos personales; es evidencia, no
   fuente de verdad.
 
+#### Alcance excluido y deuda deliberada
+
+- **FR-037**: Este hito NO DEBE incorporar limitador de tasa, OAuth/OIDC,
+  rotación de claves, WAF ni cifrado en reposo; esa ausencia DEBE declararse como
+  deuda deliberada y no como una omisión accidental.
+
 ### Controles auditables del hito
 
 | Control exigido | Evidencia |
@@ -411,7 +479,7 @@ registro contiene la evidencia de la corrida.
 | Límites de entrada y rechazo de campos desconocidos | E-09, E-10 |
 | Clave de API ausente, incorrecta y correcta | E-12, E-13, E-14 |
 | Consultas sin concatenación (puerta S608) | E-15 |
-| Análisis estático de seguridad en CI (`bandit`) | E-16 |
+| Análisis estático de seguridad en CI (`ruff --select S`) | E-16 |
 | Runtime sin privilegios `appuser` 10001 | E-17 |
 | Canal MCP endurecido | E-18, E-19 |
 | Arnés EDD y separación de la base de evaluación | E-20, E-21 |
@@ -533,14 +601,16 @@ respuesta declara la reserva determinista.
 **Dado** un identificador, un texto de reporte o un título que supera la longitud
 máxima admitida,
 **Cuando** se envía por cualquiera de los canales de escritura,
-**Entonces** se rechaza con código 422 y un código de error estable, y no se
-registra ningún incidente.
+**Entonces** se rechaza con el código de entrada inválida del canal (422 en HTTP y
+MCP, validación con salida no nula en CLI), con un código de error estable, y no
+se registra ningún incidente.
 
 | Campo | Situación | Resultado esperado |
 |-------|-----------|--------------------|
-| `incident_id` | supera el máximo | 422 y ningún alta |
-| `raw_text` | supera el máximo | 422 y ningún alta |
-| `title` | supera el máximo | 422 y ningún alta |
+| `incident_id` | 65 caracteres | 422 y ningún alta |
+| `raw_text` por HTTP | 4.001 caracteres | 422 `CREATE_SOLICITUD_INVALIDA` o `TRIAGE_SOLICITUD_INVALIDA` y ningún alta |
+| `raw_text` por CLI o MCP | 10.001 caracteres | rechazo con el código estable del canal y ningún alta |
+| `title` | 201 caracteres | 422 y ningún alta |
 
 **Prueba**: `tests/test_bdd_h008_contratos.py::test_bdd_e09_una_entrada_fuera_de_limite_se_rechaza_sin_registrar`
 
@@ -554,7 +624,8 @@ registra ningún incidente.
 
 ### E-11 — Los valores en el límite exacto se aceptan
 
-**Dado** un identificador, un texto y un título con la longitud máxima exacta,
+**Dado** un identificador de 64 caracteres, un texto de 4.000 caracteres por HTTP
+(o 10.000 por CLI y MCP) y un título de 200 caracteres,
 **Cuando** se registra el incidente,
 **Entonces** el alta se completa y los tres valores se conservan íntegros.
 
@@ -570,23 +641,25 @@ registra ningún incidente.
 
 ### E-13 — Con clave configurada, una escritura sin clave o incorrecta se rechaza
 
-**Dado** un despliegue con clave de API configurada,
-**Cuando** se envía una escritura sin cabecera o con una clave incorrecta,
-**Entonces** se rechaza con 401 y un código de error estable, no se persiste nada
-y el mensaje no revela la clave esperada.
+**Dado** un despliegue con clave de API configurada en `INCIDENTOPS_API_KEY`,
+**Cuando** se envía una escritura sin cabecera `X-API-Key` o con una clave
+incorrecta,
+**Entonces** se rechaza con 401 y el código estable `AUTH_NO_AUTORIZADO`, no se
+persiste nada y el mensaje no revela la clave esperada.
 
 | Cabecera | Resultado esperado |
 |----------|--------------------|
-| ausente | 401 y ningún alta |
-| incorrecta | 401 y ningún alta |
+| ausente | 401 `AUTH_NO_AUTORIZADO` y ningún alta |
+| incorrecta | 401 `AUTH_NO_AUTORIZADO` y ningún alta |
+| ausente con cuerpo inválido | 401 `AUTH_NO_AUTORIZADO` y ningún alta |
 
 **Prueba**: `tests/test_bdd_h008_api_key.py::test_bdd_e13_con_clave_configurada_una_escritura_sin_clave_o_incorrecta_se_rechaza`
 
 ### E-14 — Con clave correcta se registra y las lecturas no la exigen
 
 **Dado** un despliegue con clave de API configurada,
-**Cuando** se registra un incidente con la cabecera correcta y después se consulta
-el resumen y la salud sin cabecera,
+**Cuando** se registra un incidente con la cabecera `X-API-Key` correcta y
+después se consulta el resumen y la salud sin cabecera,
 **Entonces** el alta se completa, el resumen responde con el incidente y la salud
 responde 200.
 
@@ -596,7 +669,8 @@ responde 200.
 
 **Dado** el código de producto y sus filtros variables,
 **Cuando** se ejecuta la puerta S608 del análisis estático,
-**Entonces** no hay ningún hallazgo de concatenación de valores.
+**Entonces** no hay ningún hallazgo de concatenación o interpolación de valores ni
+supresiones genéricas que los oculten, y cada sentencia enumera sus columnas.
 
 **Prueba**: `tests/test_bdd_h008_entrega.py::test_bdd_e15_ninguna_consulta_se_arma_por_concatenacion`
 
@@ -606,7 +680,8 @@ responde 200.
 reglas por debajo del 80 %,
 **Cuando** se ejecuta el pipeline del pull request,
 **Entonces** el pipeline falla y la fusión queda bloqueada; un cambio limpio
-supera el análisis estático de seguridad y la suite.
+supera las reglas de seguridad (`ruff --select S`), el lint de fronteras y la
+suite con cobertura suficiente, sin dependencias nuevas.
 
 **Prueba**: `tests/test_bdd_h008_entrega.py::test_bdd_e16_el_pipeline_bloquea_una_entrega_sin_los_gates_de_seguridad`
 
@@ -713,14 +788,16 @@ personales.
 - **SC-004**: El 100 % de las operaciones de alta con el proveedor inutilizable
   responde con una clasificación válida y declara la reserva determinista; ninguna
   termina en error visible para el cliente.
-- **SC-005**: El 100 % de las entradas por encima del límite se rechaza sin
-  persistir nada, y el 100 % de los valores exactamente en el límite se acepta.
+- **SC-005**: El 100 % de las entradas por encima del límite —65 caracteres de
+  identificador, 4.001 de `raw_text` por HTTP, 10.001 por CLI o MCP y 201 de
+  título— se rechaza sin persistir nada, y el 100 % de los valores exactamente en
+  el límite se acepta.
 - **SC-006**: Con clave configurada, el 100 % de las escrituras sin clave correcta
-  se rechaza sin persistir; sin clave configurada, cero regresiones en el alta
-  local.
-- **SC-007**: Cero hallazgos de la puerta S608 y cero hallazgos de seguridad de
-  severidad alta en el análisis estático; la cobertura de las capas de reglas se
-  mantiene en el 80 % o más.
+  se rechaza con 401 `AUTH_NO_AUTORIZADO` sin persistir; sin clave configurada,
+  cero regresiones en el alta local.
+- **SC-007**: Cero hallazgos de la puerta S608 y cero hallazgos de las reglas de
+  seguridad (`ruff --select S src/`), sin dependencias nuevas; la cobertura de las
+  capas de reglas se mantiene en el 80 % o más.
 - **SC-008**: El contenedor de referencia arranca como usuario sin privilegios con
   UID/GID 10001 y la salud responde 200 dentro del presupuesto de 3 s.
 - **SC-009**: El arnés EDD produce una comparación antes/después reproducible sobre
@@ -733,12 +810,13 @@ personales.
 
 ## Supuestos
 
-- Los límites concretos de longitud se fijan en la planificación técnica y se
-  documentan en el contrato publicado; este documento exige que existan, sean
-  únicos y se midan en caracteres, no que tengan un valor específico.
-- La clave de API se configura en el despliegue mediante `INCIDENTOPS_API_KEY`;
-  la ausencia, el valor vacío y el valor con sólo espacios equivalen a no
-  configurada.
+- Los límites son inclusivos y se miden en caracteres Unicode: `incident_id` 64,
+  `title` 200 y `raw_text` 10.000 en el servicio que comparten CLI y MCP; los
+  contratos HTTP añaden una cota de 4.000 para `raw_text`. El límite se aplica
+  antes de cualquier clasificación o persistencia.
+- La clave de API se configura en el despliegue mediante `INCIDENTOPS_API_KEY` y
+  se presenta en la cabecera `X-API-Key`; la ausencia, el valor vacío y el valor
+  con sólo espacios equivalen a no configurada.
 - La protección por clave aplica a las rutas de escritura HTTP; las lecturas, el
   resumen, la auditoría de SLA y la salud permanecen abiertas para la verificación
   de disponibilidad.
@@ -748,12 +826,16 @@ personales.
   considera evidencia de evaluación, no una regla de negocio.
 - La base de evaluación es una instancia PostgreSQL dedicada, con nombre de base
   terminado en `_eval` y distinta de la base operativa.
-- La longitud de los textos se mide en caracteres Unicode; el límite se aplica
-  antes de cualquier clasificación o persistencia.
 - No se define redacción ni retención de datos personales antes de enviarlos al
   proveedor; operar con datos reales exige un ADR previo.
-- No se añaden limitador de tasa, cuotas por cliente, rotación de claves ni TLS
-  propio; la clave es un control de borde opcional.
+- No se añaden limitador de tasa, cuotas por cliente, rotación de claves, TLS
+  propio, OAuth/OIDC, WAF ni cifrado en reposo; la clave es un control de borde
+  opcional y el resto es deuda deliberada de este hito.
+- No se añaden dependencias nuevas de runtime ni de desarrollo: la puerta de
+  seguridad usa las reglas del linter ya presente.
+- El proceso del contenedor corre como `appuser` con UID/GID 10001 y sin
+  credenciales en la imagen; un volumen previo de otro propietario puede impedir
+  el arranque y ese fallo es operativo y explícito, nunca un retorno a root.
 - Los guardrails son heurísticas deterministas: reducen el riesgo de inyección,
   no lo eliminan; una paráfrasis o un idioma no contemplado puede evadirlos y la
   reserva determinista sigue siendo la garantía de disponibilidad.
