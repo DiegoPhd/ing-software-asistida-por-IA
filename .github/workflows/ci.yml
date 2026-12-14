@@ -64,6 +64,11 @@ jobs:
       - name: Lint (estilo + fronteras TID251)
         run: uv run --frozen ruff check src/ evals/ tests/
 
+      # Reglas de seguridad sobre el código de producto: la puerta S608 y el
+      # resto de hallazgos bloquean la fusión sin añadir dependencias.
+      - name: Bandit (S) sobre src/
+        run: uv run --frozen ruff check --select S src/
+
       - name: Pruebas con cobertura de dominio y aplicación
         run: >-
           uv run --frozen pytest -v

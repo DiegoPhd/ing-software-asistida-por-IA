@@ -75,9 +75,10 @@ def test_e03_entradas_vacias_o_con_solo_espacios_devuelven_422(
     # Cuando se envía al endpoint de triaje
     respuesta_id = cliente_http.post(RUTA, json={"incident_id": "", "raw_text": TEXTO_P0})
 
-    # Entonces responde 422 con el código de identificador vacío
+    # Entonces responde 422; H008 adelanta el rechazo al esquema HTTP con el
+    # código de solicitud inválida de la ruta.
     assert respuesta_id.status_code == 422
-    assert respuesta_id.json()["code"] == "TRIAGE_ID_VACIO"
+    assert respuesta_id.json()["code"] == "TRIAGE_SOLICITUD_INVALIDA"
 
 
 def test_e04_paridad_de_la_cli_con_el_caso_critico(runner_cli: CliRunner) -> None:

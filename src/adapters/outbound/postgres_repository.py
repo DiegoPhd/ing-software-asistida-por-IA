@@ -34,11 +34,6 @@ EQUIPOS_VALIDOS = frozenset(COMPONENT_TEAM.values())
 
 TIEMPO_DE_CONEXION_SEGUNDOS = 2
 TIEMPO_DE_COMPROBACION_SEGUNDOS = 2.0
-COLUMNAS_INCIDENTE = (
-    "i.incident_id, i.title, i.component, i.severity, "
-    "i.status, i.created_at, i.resolved_at, i.raw_text, "
-    "i.recommended_team, i.duplicate_group_key"
-)
 
 SQL_CREAR_POLITICAS = """
 CREATE TABLE IF NOT EXISTS sla_policies (
@@ -82,25 +77,40 @@ ON CONFLICT (severity) DO UPDATE SET
     operates_24x7 = EXCLUDED.operates_24x7
 """
 
-SQL_LISTAR_ACTIVOS_BASE = f"""
-SELECT {COLUMNAS_INCIDENTE}
+# Cada sentencia enumera literalmente las diez columnas de `incidents`; no hay
+# interpolación ni concatenación de fragmentos (FR-025, puerta S608).
+SQL_LISTAR_ACTIVOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
+FROM incidents AS i
+INNER JOIN sla_policies AS p ON p.severity = i.severity
+WHERE i.status IN ('OPEN', 'IN_PROGRESS')
+  AND i.component = %s
+"""
+
+# La variante sin filtro mantiene la misma proyección y no concatena la base.
+SQL_LISTAR_TODOS_LOS_ACTIVOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 INNER JOIN sla_policies AS p ON p.severity = i.severity
 WHERE i.status IN ('OPEN', 'IN_PROGRESS')
 """
 
-# Dos variantes para que el filtro por componente use el índice compuesto.
-SQL_LISTAR_ACTIVOS = SQL_LISTAR_ACTIVOS_BASE + "  AND i.component = %s"
-SQL_LISTAR_TODOS_LOS_ACTIVOS = SQL_LISTAR_ACTIVOS_BASE
-
-SQL_OBTENER_INCIDENTE = f"""
-SELECT {COLUMNAS_INCIDENTE}
+SQL_OBTENER_INCIDENTE = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 WHERE i.incident_id = %s
 """
 
-SQL_DUPLICADOS_ABIERTOS = f"""
-SELECT {COLUMNAS_INCIDENTE}
+SQL_DUPLICADOS_ABIERTOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 INNER JOIN sla_policies AS p ON p.severity = i.severity
 WHERE i.status IN ('OPEN', 'IN_PROGRESS')

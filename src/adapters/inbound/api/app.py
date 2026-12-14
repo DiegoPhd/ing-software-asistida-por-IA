@@ -1,6 +1,7 @@
 """Aplicación FastAPI de los adaptadores REST de triaje, resumen y ciclo de vida."""
 
 import os
+import secrets
 from typing import List, Optional, Set
 
 from fastapi import FastAPI, Request
@@ -17,6 +18,7 @@ from src.adapters.inbound.api.errors import (
     manejar_incidente_ya_existe,
     manejar_validacion_de_aplicacion,
     manejar_validacion_de_esquema,
+    respuesta_no_autorizada,
 )
 from src.adapters.inbound.api.schemas import TriageRequest
 from src.adapters.inbound.health_contract import HealthResponse, to_health_response
@@ -51,8 +53,10 @@ from src.application.services import (
 
 TITULO = "IncidentOps · Operación"
 RUTA_INCIDENTES = "/api/v1/incidents"
+RUTA_TRIAGE = "/api/v1/incidents/triage"
 RUTA_RESUMEN = "/api/v1/incidents/summary"
 RUTA_SLA = "/api/v1/incidents/{incident_id}/sla"
+RUTAS_ESCRITURA = frozenset({RUTA_INCIDENTES, RUTA_TRIAGE})
 PARAMETROS_TRIAGE: Set[str] = set()
 PARAMETROS_RESUMEN: Set[str] = {"component", "reference_time"}
 PARAMETROS_ALTA: Set[str] = set()
@@ -63,6 +67,24 @@ def _origenes_cors() -> List[str]:
     """Lee los orígenes permitidos de `INCIDENTOPS_CORS_ORIGINS`."""
     crudo = os.getenv("INCIDENTOPS_CORS_ORIGINS", "")
     return [origen.strip() for origen in crudo.split(",") if origen.strip()]
+
+
+def _clave_esperada() -> str:
+    """Lee por petición la clave configurada; vacía o con espacios = desactivada."""
+    return os.getenv("INCIDENTOPS_API_KEY", "").strip()
+
+
+def _peticion_autorizada(request: Request) -> bool:
+    """Compara en tiempo constante la cabecera con la clave configurada.
+
+    Sin clave configurada toda petición pasa. La comparación se hace sobre
+    bytes y nunca registra ni publica ninguno de los dos valores.
+    """
+    esperada = _clave_esperada()
+    if not esperada:
+        return True
+    presentada = request.headers.get("X-API-Key", "")
+    return secrets.compare_digest(presentada.encode("utf-8"), esperada.encode("utf-8"))
 
 
 def _rechazar_parametros(
@@ -116,6 +138,23 @@ def create_app(service: Optional[IncidentService] = None) -> FastAPI:
     )
     aplicacion.add_exception_handler(StarletteHTTPException, manejar_http_exception)
     aplicacion.add_exception_handler(Exception, manejar_error_inesperado)
+
+    @aplicacion.middleware("http")
+    async def exigir_clave_en_escritura(request: Request, call_next):
+        """Protege sólo las escrituras cuando `INCIDENTOPS_API_KEY` tiene valor.
+
+        La comprobación ocurre antes de leer o validar el cuerpo, de modo que una
+        petición no autorizada recibe 401 aunque su JSON sea inválido. Las
+        lecturas, el resumen, el SLA y `/health` permanecen abiertos.
+        """
+        ruta = request.url.path.rstrip("/") or "/"
+        if (
+            request.method == "POST"
+            and ruta in RUTAS_ESCRITURA
+            and not _peticion_autorizada(request)
+        ):
+            return respuesta_no_autorizada()
+        return await call_next(request)
 
     @aplicacion.get(
         "/health",

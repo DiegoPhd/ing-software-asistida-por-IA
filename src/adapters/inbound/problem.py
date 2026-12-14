@@ -41,6 +41,7 @@ _TITULOS: Dict[str, str] = {
     "SLA_ERROR_INTERNO": "Error interno al auditar el SLA",
     "CONFIG_DATABASE_URL_INVALIDA": "Configuración de base de datos inválida",
     "HEALTH_ERROR_INTERNO": "Error interno al comprobar la salud",
+    "AUTH_NO_AUTORIZADO": "Solicitud no autorizada",
 }
 
 

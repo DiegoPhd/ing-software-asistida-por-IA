@@ -29,12 +29,6 @@ from src.domain.sla_calculator import SLA_POLICY_TABLE, summarize_active_inciden
 TODOS_LOS_ESTADOS: Tuple[IncidentStatus, ...] = ACTIVE_STATUSES + TERMINAL_STATUSES
 EQUIPOS_VALIDOS = frozenset(COMPONENT_TEAM.values())
 
-COLUMNAS_INCIDENTE = (
-    "i.incident_id, i.title, i.component, i.severity, "
-    "i.status, i.created_at, i.resolved_at, i.raw_text, "
-    "i.recommended_team, i.duplicate_group_key"
-)
-
 SQL_CREAR_POLITICAS = """
 CREATE TABLE IF NOT EXISTS sla_policies (
     severity TEXT PRIMARY KEY,
@@ -68,26 +62,41 @@ CREATE INDEX IF NOT EXISTS idx_incidents_dup_key
     ON incidents (duplicate_group_key, status)
 """
 
-SQL_LISTAR_ACTIVOS_BASE = f"""
-SELECT {COLUMNAS_INCIDENTE}
+# Cada sentencia enumera literalmente las diez columnas de `incidents`; no hay
+# interpolación ni concatenación de fragmentos (FR-025, puerta S608).
+SQL_LISTAR_ACTIVOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
+FROM incidents AS i
+INNER JOIN sla_policies AS p ON p.severity = i.severity
+WHERE i.status IN ('OPEN', 'IN_PROGRESS')
+  AND i.component = ?
+"""
+
+# Dos variantes para que el filtro por componente resuelva por el índice
+# compuesto: `(? IS NULL OR component = ?)` degrada a `SCAN TABLE`.
+SQL_LISTAR_TODOS_LOS_ACTIVOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 INNER JOIN sla_policies AS p ON p.severity = i.severity
 WHERE i.status IN ('OPEN', 'IN_PROGRESS')
 """
 
-# Dos variantes para que el filtro por componente resuelva por el índice
-# compuesto: `(? IS NULL OR component = ?)` degrada a `SCAN TABLE`.
-SQL_LISTAR_ACTIVOS = SQL_LISTAR_ACTIVOS_BASE + "  AND i.component = ?"
-SQL_LISTAR_TODOS_LOS_ACTIVOS = SQL_LISTAR_ACTIVOS_BASE
-
-SQL_OBTENER_INCIDENTE = f"""
-SELECT {COLUMNAS_INCIDENTE}
+SQL_OBTENER_INCIDENTE = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 WHERE i.incident_id = ?
 """
 
-SQL_DUPLICADOS_ABIERTOS = f"""
-SELECT {COLUMNAS_INCIDENTE}
+SQL_DUPLICADOS_ABIERTOS = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 INNER JOIN sla_policies AS p ON p.severity = i.severity
 WHERE i.status IN ('OPEN', 'IN_PROGRESS')
@@ -95,8 +104,44 @@ WHERE i.status IN ('OPEN', 'IN_PROGRESS')
   AND i.incident_id <> ?
 """
 
-SQL_LISTAR_POR_CLAVE_GRUPO = f"""
-SELECT {COLUMNAS_INCIDENTE}
+SQL_LISTAR_POR_CLAVE_GRUPO = """
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
+FROM incidents AS i
+WHERE i.duplicate_group_key = ?
+  AND i.status IN ('OPEN', 'IN_PROGRESS')
+"""
+
+# `EXPLAIN QUERY PLAN` también es literal: no se compone a partir de otra
+# sentencia ni interpola el filtro. Los índices documentados son
+# `idx_incidents_component_status` y `idx_incidents_dup_key`.
+SQL_PLAN_ACTIVOS = """
+EXPLAIN QUERY PLAN
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
+FROM incidents AS i
+INNER JOIN sla_policies AS p ON p.severity = i.severity
+WHERE i.status IN ('OPEN', 'IN_PROGRESS')
+  AND i.component = ?
+"""
+
+SQL_PLAN_TODOS_LOS_ACTIVOS = """
+EXPLAIN QUERY PLAN
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
+FROM incidents AS i
+INNER JOIN sla_policies AS p ON p.severity = i.severity
+WHERE i.status IN ('OPEN', 'IN_PROGRESS')
+"""
+
+SQL_PLAN_DUPLICADOS = """
+EXPLAIN QUERY PLAN
+SELECT i.incident_id, i.title, i.component, i.severity,
+       i.status, i.created_at, i.resolved_at, i.raw_text,
+       i.recommended_team, i.duplicate_group_key
 FROM incidents AS i
 WHERE i.duplicate_group_key = ?
   AND i.status IN ('OPEN', 'IN_PROGRESS')
@@ -190,14 +235,22 @@ class SQLiteIncidentRepository:
     def _migrar_columnas(cursor: sqlite3.Cursor) -> None:
         """Añade de forma idempotente las columnas de H002 y H003 si faltan."""
         columnas = {fila["name"] for fila in cursor.execute("PRAGMA table_info(incidents)")}
-        columnas_nuevas = (
-            ("raw_text", "TEXT"),
-            ("recommended_team", "TEXT"),
-            ("duplicate_group_key", "TEXT"),
+        # Las sentencias son literales: el nombre de la columna sólo selecciona
+        # la migración y nunca se interpola en el SQL.
+        migraciones = (
+            ("raw_text", "ALTER TABLE incidents ADD COLUMN raw_text TEXT"),
+            (
+                "recommended_team",
+                "ALTER TABLE incidents ADD COLUMN recommended_team TEXT",
+            ),
+            (
+                "duplicate_group_key",
+                "ALTER TABLE incidents ADD COLUMN duplicate_group_key TEXT",
+            ),
         )
-        for nombre, tipo in columnas_nuevas:
+        for nombre, sentencia in migraciones:
             if nombre not in columnas:
-                cursor.execute(f"ALTER TABLE incidents ADD COLUMN {nombre} {tipo}")
+                cursor.execute(sentencia)
 
     @staticmethod
     def _validar_incidente(incident: Incident) -> None:
@@ -340,23 +393,19 @@ class SQLiteIncidentRepository:
     def query_plan(self, component_filter: Optional[str] = None) -> List[str]:
         """Devuelve `EXPLAIN QUERY PLAN` de la consulta del resumen."""
         if component_filter is None:
-            sentencia = SQL_LISTAR_TODOS_LOS_ACTIVOS
+            sentencia = SQL_PLAN_TODOS_LOS_ACTIVOS
             parametros: Tuple[str, ...] = ()
         else:
-            sentencia = SQL_LISTAR_ACTIVOS
+            sentencia = SQL_PLAN_ACTIVOS
             parametros = (component_filter,)
         with self._lock:
-            filas = self.conn.execute(
-                f"EXPLAIN QUERY PLAN {sentencia}", parametros
-            ).fetchall()
+            filas = self.conn.execute(sentencia, parametros).fetchall()
         return [str(fila["detail"]) for fila in filas]
 
     def query_plan_duplicados(self, clave: str = "INC-00001") -> List[str]:
         """Devuelve `EXPLAIN QUERY PLAN` de la consulta por clave de grupo."""
         with self._lock:
-            filas = self.conn.execute(
-                f"EXPLAIN QUERY PLAN {SQL_LISTAR_POR_CLAVE_GRUPO}", (clave,)
-            ).fetchall()
+            filas = self.conn.execute(SQL_PLAN_DUPLICADOS, (clave,)).fetchall()
         return [str(fila["detail"]) for fila in filas]
 
     def seed_synthetic_incidents(self, total_records: int = 10000) -> None:
