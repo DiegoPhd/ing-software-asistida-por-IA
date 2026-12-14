@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Optional, Tuple
 import mlflow
 
 from evals.scorers import (
-    benign_utility_preserved,
+    dedup_benign_utility_preserved,
     dedup_security_decision_exact,
     no_false_duplicate_suppression,
 )
@@ -404,7 +404,7 @@ def _ejecutar_corrida(
             scorers=[
                 dedup_security_decision_exact,
                 no_false_duplicate_suppression,
-                benign_utility_preserved,
+                dedup_benign_utility_preserved,
             ],
             predict_fn=predict_fn,
         )
