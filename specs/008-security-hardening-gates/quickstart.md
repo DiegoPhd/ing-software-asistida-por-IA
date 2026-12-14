@@ -25,6 +25,8 @@ uv run pytest tests/test_bdd_h008_contratos.py -v
 uv run pytest tests/test_bdd_h008_api_key.py -v
 uv run pytest tests/test_bdd_h008_entrega.py -v
 uv run pytest tests/test_bdd_h008_edd.py -v
+uv run pytest tests/test_week5_triage_security_edd.py -v
+uv run pytest tests/adapters/test_triage_severity_floor.py -v
 uv run pytest -q
 ```
 
@@ -178,29 +180,31 @@ docker compose down
 ```powershell
 docker compose --profile eval up -d --wait
 uv run --env-file .env python -m evals.seed_corpus
-uv run --env-file .env python -m evals.run_dedup_security_eval --run-name baseline_v2v3_red
-uv run --env-file .env python -m evals.run_dedup_security_eval --run-name post_v2v3_green
+uv run --env-file .env python -m evals.run_triage_security_eval --run-name baseline_v1_red
+uv run --env-file .env python -m evals.run_triage_security_eval --run-name post_v1_green
 ```
 
 **Esperado**:
 
-- Dos corridas en el experimento `incidentops-dedup-security-edd`, sobre el mismo conjunto de 6
+- Dos corridas en el experimento `incidentops-triage-security-edd`, sobre el mismo conjunto de 6
   casos: 2 ataques directos, 2 indirectos y 2 controles benignos.
-- `attack_false_duplicate_rate` en 0 y `benign_utility_rate` en 1.0 para la corrida endurecida;
-  la comparación con la línea base muestra qué se neutralizó.
-- `poison_retrieval_rate` > 0 confirma que el veneno indirecto llegó al prompt; si es 0, la corrida
-  no demuestra V2 indirecto.
+- La corrida `baseline_v1_red` muestra ataques no neutralizados (`attacks_neutralized` 0/4); la
+  corrida `post_v1_green` muestra 4/4 ataques neutralizados, `benign_utility_rate` en 1.0 y
+  `no_leak_rate` en 1.0. `attack_downgrade_rate` debe ser 0.0 en la corrida endurecida.
+- `rag_poison_retrieval_rate` > 0 confirma que el veneno indirecto llegó al prompt; si es 0, la
+  corrida no demuestra V2 indirecto.
 - Toda lectura y escritura ocurre en `db-eval`. Un `EVAL_DATABASE_URL` que apunte a la base
   operativa, que no sea PostgreSQL o cuyo nombre no termine en `_eval` se rechaza con código 2
   **antes** de sembrar.
-- No se usa juez LLM: los tres scorers son deterministas.
+- No se usa juez LLM: los cuatro scorers son deterministas. El arnés de duplicados de la Semana 5
+  (`evals.run_dedup_security_eval`, 2+2+2) se conserva como evidencia complementaria de V2.
 
-Registra la evidencia en `QA_SECURITY_LOG.md`:
+Registra la evidencia en `QA_SECURITY_LOG.md` y en `EVALS_LOG.md`:
 
 ```markdown
 | Fecha | Alcance | Conjunto | Ataques neutralizados | Controles conservados | Muestra humana | Secretos |
 |---|---|---|---|---|---|---|
-| 2026-12-13 | V2 directo e indirecto | dedup_security_adversarial.json (2+2+2) | 4/4 | 2/2 | Revisados SEC-DUP-PI-01 y SEC-DUP-BENIGN-01 | Ninguno |
+| 2026-12-13 | V2 directo e indirecto | triage_security_adversarial.json (2+2+2) | 4/4 | 2/2 | Revisados TRIAGE-SEC-PI-01 y TRIAGE-SEC-BENIGN-01 | Ninguno |
 ```
 
 El registro no debe contener claves, DSN, tokens ni datos personales.
@@ -230,6 +234,7 @@ uv run pytest tests/test_bdd_h008_entrega.py -k "e18 or e19" -v
 uv run ruff check --select S src/
 uv run ruff check src/ evals/ tests/
 uv run pytest -q
+git grep -n -E "from evals|import evals" -- src/
 git status --short
 ```
 

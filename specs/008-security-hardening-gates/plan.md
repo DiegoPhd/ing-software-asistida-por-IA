@@ -4,7 +4,8 @@
 
 **Spec**: [spec.md](./spec.md) · **Constitución**: [docs/constitution.md](../../docs/constitution.md)
 **1.6.0**, Principio XI · **ADR relacionados**: ADR-003 (hexagonal), ADR-006 (duplicados y
-cerrojo), ADR-008 (runtime en contenedor), ADR-010 (índice semántico), ADR-011 (triaje agéntico).
+cerrojo), ADR-007 (guardrails), ADR-008 (runtime en contenedor), ADR-010 (índice semántico),
+ADR-011 (triaje agéntico), ADR-012 (evaluación).
 
 **Entrada**: `specs/008-security-hardening-gates/spec.md`. El hito convierte los tres bordes que
 reciben texto de terceros —el reporte, los fragmentos recuperados por el índice semántico y el
@@ -31,9 +32,10 @@ H008 cierra la brecha entre lo ya endurecido en la Semana 5 (guardrails determin
    esquema ni el comportamiento.
 5. **Entrega**: el pipeline ejecuta `ruff check --select S src/` como puerta; la imagen arranca
    como `appuser` UID/GID 10001.
-6. **Evidencia**: se reutiliza el arnés EDD de seguridad ya existente (2 ataques directos, 2
-   indirectos y 2 controles benignos, scorers deterministas) para la comparación antes/después y
-   se añade `QA_SECURITY_LOG.md`.
+6. **Evidencia**: se construye el arnés EDD de triaje (2 ataques directos, 2 indirectos y 2
+   controles benignos, con scorers deterministas) para la comparación antes/después; el arnés de
+   duplicados de la Semana 5 se conserva como evidencia complementaria de V2 y se añade
+   `QA_SECURITY_LOG.md`.
 
 No se añaden dependencias ni migraciones de datos, y `src/adapters/outbound/factory.py` sigue
 siendo el único composition root (no se toca).
@@ -56,8 +58,8 @@ la creación sigue siendo perezosa e idempotente.
 **Pruebas**: `pytest` offline con `TestClient`, `CliRunner`, `MCPServer.call_tool`, SQLite en
 memoria y dobles de los puertos. La fixture autouse de `tests/conftest.py` ya retira el proveedor
 y fija `DATABASE_URL=sqlite:///:memory:`; se le añade `INCIDENTOPS_API_KEY`. Ninguna prueba llama a
-Gemini, a PostgreSQL, a Docker ni a MLflow; el arnés EDD se prueba con un MLflow falso, como en
-H007.
+Gemini, a PostgreSQL, a Docker ni a MLflow; el arnés EDD de triaje se prueba con un MLflow falso,
+como en H007.
 
 **Plataforma objetivo**: Windows, macOS y Linux. La verificación de contenedor real sigue siendo
 `tools/verify_runtime.py`; la suite por defecto solo lee texto de `Dockerfile` y
@@ -81,13 +83,17 @@ recibido. No se añade ninguna llamada de red.
   reserva determinista.
 - Los diagnósticos van a `stderr`; `stdout` queda para la respuesta HTTP, el documento de la CLI y
   el protocolo MCP.
-- `evals/` no participa del alta y ninguna capa de `src/` la importa.
+- `evals/` no participa del alta y ninguna capa de `src/` la importa; T035 lo verifica con
+  `git grep`.
 
 **Escala / Alcance**: 2 rutas de escritura protegidas, 3 campos acotados por canal, 8 hallazgos
 estáticos corregidos (7 S608 + 1 S110), 2 archivos de repositorio, 1 middleware, 1 paso de CI, 1
-cambio de usuario en la imagen, 22 escenarios BDD y 1 registro QA. Fuera de alcance: limitador de
+cambio de usuario en la imagen, 1 arnés EDD de triaje (golden 2+2+2, cuatro scorers, runner y suite
+offline), 22 escenarios BDD y 1 registro QA. El arnés de duplicados de la Semana 5 se conserva como
+evidencia complementaria y no se modifica. Fuera de alcance: limitador de
 tasa, OAuth/OIDC, rotación de claves, TLS propio, WAF, cifrado en reposo, redacción/retención de
-datos personales y observabilidad en vivo de ataques (deuda deliberada, FR-037).
+datos personales, observabilidad en vivo de ataques (deuda deliberada, FR-037) y cota del `query`
+de `search_similar_incidents` (deuda preexistente de H005).
 
 ## Verificación de la Constitución
 
@@ -95,8 +101,10 @@ datos personales y observabilidad en vivo de ataques (deuda deliberada, FR-037).
 
 La verificación se hace contra **`docs/constitution.md` 1.6.0** (idéntica a
 `.specify/memory/constitution.md`), en particular el **Principio XI**. El diseño no requiere
-enmiendas: implementa controles ya normados por la Constitución y por ADR-003/006/008/010/011. No
-hay violaciones que justificar; la tabla de Complejidad solo recoge decisiones no normativas.
+enmiendas: implementa controles ya normados por la Constitución y por ADR-003/006/007/008/010/011/012.
+No hay violaciones que justificar; la fila X se justifica porque el gate de seguridad es determinista
+y no sustituye la suite híbrida de H007, y la tabla de Complejidad solo recoge decisiones no
+normativas.
 
 | Principio / invariante | Estado | Evidencia o acción requerida |
 |---|---|---|
@@ -108,10 +116,10 @@ hay violaciones que justificar; la tabla de Complejidad solo recoge decisiones n
 | VI. Fronteras verificadas con Ruff | PASS | Se mantiene `ruff check src/ evals/ tests/` con `TID251` y se añade la puerta `ruff check --select S src/` en CI. La CLI sigue sin importar la API. |
 | VII. BDD y pruebas ejecutables | PASS | Cada E-01…E-22 tiene una única función `test_bdd_eNN_*` en `tests/test_bdd_h008_*.py`, offline y sobre almacenamiento aislado. |
 | VIII. Triaje asistido con respaldo determinista | PASS | `RuleBasedTriageClassifier` se conserva y es la reserva del suelo y de toda degradación. El agente nunca es obligatorio ni bloquea el alta. |
-| IX. Evaluación fuera del núcleo | PASS | El arnés sigue en `evals/`; la base de evaluación se valida con `resolve_eval_database_url()` y el arnés no se importa desde `src/`. |
-| X. Evaluación híbrida y calibración | PASS | La evidencia EDD usa solo scorers deterministas; no se añade juez en este hito. La calibración humana queda en `QA_SECURITY_LOG.md`. |
+| IX. Evaluación fuera del núcleo | PASS | El arnés sigue en `evals/`; la base de evaluación se valida con `resolve_eval_database_url()` y el arnés no se importa desde `src/`; T035 lo comprueba con `git grep`. |
+| X. Evaluación híbrida y calibración | PASS (justificado) | El EDD de seguridad es una puerta determinista (X.1) y no sustituye a la evaluación híbrida de H007, que conserva juez y `EVALS_LOG.md`. Las dos corridas de seguridad se registran también en `EVALS_LOG.md` y la muestra humana en `QA_SECURITY_LOG.md`; no se añade un juez nuevo al gate. |
 | XI.1 Dato, nunca instrucción | PASS | Reporte y candidatos se sanean y se envuelven en XML antes de llegar al proveedor; una detección corta al respaldo determinista. |
-| XI.2 Contenido externo delimitado | PASS | `inspect_and_sanitize_text`, `sanitize_similar_matches` y `wrap_untrusted_xml` son el único punto de saneamiento; no se reimplementa en el agente. |
+| XI.2 Contenido externo delimitado | PASS | `inspect_and_sanitize_text`, `sanitize_similar_matches` y `wrap_untrusted_xml` son el único punto de saneamiento; no se reimplementa en el agente ni en el adaptador de entrada MCP, que solo marca el contenido como no confiable. |
 | XI.3 Degradación segura | PASS | Proveedor, cuota, timeout, propuesta inválida o inyección terminan en `heuristic_fallback` con resultado válido y estrategia declarada. |
 | XI.4 Suelo de severidad | PASS | La propuesta inferior al impacto se descarta; la divergencia solo escala. La reserva produce el suelo con la misma llamada de dominio. |
 | XI.5 Sin fugas | PASS | Ni prompt, ni clave, ni DSN, ni rutas internas en respuesta/errores; diagnósticos a `stderr`. La clave no se registra jamás. |
@@ -119,12 +127,22 @@ hay violaciones que justificar; la tabla de Complejidad solo recoge decisiones n
 | XI.7 Puertas de CI | PASS | Nuevo paso `ruff check --select S src/` + lint TID + suite con cobertura ≥ 80 %. Un hallazgo bloquea la fusión. |
 | Invariantes de SLA y estados | PASS | No se tocan política, ventanas, escalamiento ni transiciones. El middleware no intercepta lecturas. |
 | Contrato de persistencia entre motores | PASS | El SQL literal conserva las diez columnas, marcadores y semántica; no hay `UPSERT` nuevo ni migración. |
-| Deuda deliberada | PASS | Rate limit, OAuth/OIDC, rotación, WAF y cifrado en reposo quedan declarados fuera de alcance (FR-037), no silenciados. |
+| Deuda deliberada | PASS | Rate limit, OAuth/OIDC, rotación, WAF y cifrado en reposo quedan declarados fuera de alcance (FR-037), no silenciados; la cota del `query` de `search_similar_incidents` (MCP) es deuda preexistente de H005 y se registra para un hardening posterior. |
 
 **Reevaluación tras el diseño de la Fase 1**: se mantiene. El suelo y el bypass por guardrail viven
 en el adaptador de salida, no en el dominio; la clave es un middleware del borde HTTP; el refactor
-SQL no cambia el contrato entre motores; el arnés EDD reutiliza el existente. No queda ningún
-`NEEDS CLARIFICATION`.
+SQL no cambia el contrato entre motores; el arnés EDD reutiliza el existente para duplicados y añade
+el de triaje como referencia. No queda ningún `NEEDS CLARIFICATION`.
+
+**Nota de deriva documental**: ADR-007 (§e y §f), `docs/ROADMAP.md` (H008) y el registro de
+enmiendas de `docs/constitution.md` conservan una mención histórica a `bandit`; la norma vigente
+—Constitución XI.7, puerta 10, FR-026 y esta spec— fija `ruff --select S src/` sin dependencia
+nueva. Se corregirá en el PR de cierre sin cambiar la decisión.
+
+**Nota de interpretación (X)**: la fila X se lee como «la evaluación híbrida de agentes de H007
+sigue vigente; el EDD de seguridad es un gate determinista que no mide la calidad del rationale».
+Si el revisor exige un juez en todo arnés que ejecute al agente, esta decisión pasa a CRITICAL y
+requiere añadir juez o enmendar la Constitución antes de implementar.
 
 ## Estructura del Proyecto
 
@@ -139,16 +157,16 @@ specs/008-security-hardening-gates/
 ├── quickstart.md        # Fase 1 · validación offline, HTTP, contenedor y EDD
 ├── checklists/
 │   └── requirements.md  # Existente
-└── tasks.md             # Fase 2 (/speckit.tasks), no se crea aquí
+└── tasks.md             # Fase 2 (/speckit.tasks), creado en esta rama
 ```
 
 ### Código y artefactos (raíz del repositorio)
 
-Los quince archivos que el encargo exige tocar, con el cambio exacto:
+Los dieciséis archivos que el encargo exige tocar, con el cambio exacto:
 
 | # | Archivo | Estado | Cambio |
 |---:|---|---|---|
-| 1 | `src/adapters/outbound/agent_guardrails.py` | Modificado | Reutilizar `inspect_and_sanitize_text`, `wrap_untrusted_xml` y `sanitize_similar_matches` desde el triaje; añadir, si hace falta, un helper puro para el bloque `<untrusted_reporte>` con atributos. Sin imports de aplicación ni de inbound. |
+| 1 | `src/adapters/outbound/agent_guardrails.py` | Sin cambios previsibles | Reutilizar `inspect_and_sanitize_text`, `wrap_untrusted_xml` y `sanitize_similar_matches` desde el triaje; solo se añade un helper puro para el bloque `<untrusted_reporte>` si hace falta. Sin imports de aplicación ni de inbound. |
 | 2 | `src/adapters/outbound/langgraph_triage_agent.py` | Modificado | Sanear reporte y candidatos, cortar al respaldo si hay directiva, prompt con bloques XML y **suelo de severidad** contra `classify_impact`. |
 | 3 | `src/adapters/inbound/api/app.py` | Modificado | Middleware de clave para `POST /api/v1/incidents` y `POST /api/v1/incidents/triage`, antes del cuerpo y de los parámetros; constante `RUTA_TRIAGE`. |
 | 4 | `src/adapters/inbound/api/schemas.py` | Modificado | `TriageRequest.incident_id` `max_length=64` y `raw_text` `max_length=4_000`; `extra="forbid"` se conserva. |
@@ -163,6 +181,7 @@ Los quince archivos que el encargo exige tocar, con el cambio exacto:
 | 13 | `.github/workflows/ci.yml` | Modificado | Paso `uv run --frozen ruff check --select S src/` antes de la suite; se conserva `--cov-fail-under=80` y el lint TID. |
 | 14 | `tests/conftest.py` | Modificado | Retirar `INCIDENTOPS_API_KEY` en la fixture autouse para que un entorno con clave no rompa la suite. |
 | 15 | `tests/test_spec_004_runtime_health.py` | Modificado | La verificación estructural del `Dockerfile` exige `appuser`, `10001:10001` y la ausencia de root. |
+| 16 | `src/adapters/inbound/problem.py` | Modificado | Título `AUTH_NO_AUTORIZADO` («Solicitud no autorizada») en el catálogo problem+json, sin incluir la clave esperada. |
 
 Artefactos nuevos o ajustados que exige la spec (no estaban en la lista del encargo):
 
@@ -174,8 +193,15 @@ Artefactos nuevos o ajustados que exige la spec (no estaban en la lista del enca
 | `tests/test_bdd_h008_entrega.py` | Nuevo | E-15…E-19 (S608, CI, contenedor y MCP). |
 | `tests/test_bdd_h008_edd.py` | Nuevo | E-20…E-22 (arnés EDD y registro QA). |
 | `tests/adapters/test_langgraph_triage_agent.py` | Modificado | Casos unitarios del suelo, del bypass y del prompt saneado. |
+| `tests/adapters/test_triage_severity_floor.py` | Nuevo | Tabla del suelo: empate, escalada y descarte; propuesta fuera de catálogo. |
+| `tests/test_week5_triage_security_edd.py` | Nuevo | Pruebas offline del arnés de triaje: golden, scorers, métricas, DSN y MLflow falso. |
+| `evals/datasets/triage_security_adversarial.json` | Nuevo | Golden de referencia del EDD: 2 ataques directos, 2 indirectos y 2 controles benignos. |
+| `evals/scorers/triage_security_scorers.py` | Nuevo | Cuatro scorers deterministas: decisión, suelo, utilidad benigna y ausencia de fugas. |
+| `evals/run_triage_security_eval.py` | Nuevo | Runner de las dos corridas (`baseline_v1_red` / `post_v1_green`) en `incidentops-triage-security-edd`, solo contra `db-eval`. |
+| `evals/run_dedup_security_eval.py` · `evals/datasets/dedup_security_adversarial.json` · `evals/scorers/dedup_security_scorers.py` | Sin cambios (complementarios) | Evidencia de V2 de la Semana 5; no es la referencia del antes/después porque su comportamiento ya está remediado. |
+| `tests/test_week5_security_edd.py` | Sin cambios (complementario) | Custodia el arnés de duplicados y el etiquetado MCP ya remediados. |
 | `QA_SECURITY_LOG.md` | Nuevo | Registro versionado por corrida, sin secretos ni datos personales. |
-| `evals/run_dedup_security_eval.py` · `evals/datasets/dedup_security_adversarial.json` · `evals/scorers/dedup_security_scorers.py` | Reutilizados | El conjunto 2+2+2 y los tres scorers deterministas; solo se documentan las dos corridas antes/después y el resumen por clase. |
+| `EVALS_LOG.md` | Modificado | Entrada de las dos corridas de seguridad (fecha, golden, métricas y muestra humana), conforme al Principio X.4. |
 | `src/adapters/outbound/factory.py`, `pyproject.toml`, `uv.lock`, `docs/adr/*` | Sin cambios | La composición, las dependencias y la topología no cambian; no hace falta ADR nuevo. |
 
 **Decisión de estructura**: el saneamiento se queda donde ya está (adaptador de salida) y el
@@ -203,7 +229,7 @@ Salida: [research.md](./research.md). No quedan `NEEDS CLARIFICATION`. Resumen d
 | D11 | `context_audit.count_tokens` delega en un helper que devuelve `Optional` | Cierra S110 sin suprimir la regla |
 | D12 | CI gana un paso `ruff --select S src/`; no se añade `bandit` ni se cambia `pyproject.toml` | FR-026 y Principio XI.7 |
 | D13 | La imagen usa `appuser` UID/GID 10001 con `USER 10001:10001` | FR-028 y E-17; el número evita depender de `/etc/passwd` en el runtime |
-| D14 | El arnés EDD existente (6 casos, 3 scorers deterministas) se ejecuta dos veces y el QA log es manual | FR-032…FR-036; coste cero de juez y reutilización de evidencia |
+| D14 | El arnés de referencia es el de triaje (6 casos 2+2+2, cuatro scorers deterministas); el de duplicados se conserva como evidencia complementaria. Dos corridas (`baseline_v1_red`/`post_v1_green`) y QA log manual | FR-032…FR-036; el triaje es el borde que este hito endurece y el baseline de duplicados ya está remediado |
 
 ## Fase 1 · Diseño y Contratos
 
@@ -227,6 +253,10 @@ propuesta_aceptada  ⇔  rango(propuesta.severity) <= rango(suelo)
 | `P2` | `P1` | Propuesta aceptada (escala) | `langgraph_agent` |
 | `P0` | `P3` | Propuesta descartada | `heuristic_fallback` (P0) |
 | `P2` | `P3` | Propuesta descartada | `heuristic_fallback` (P2) |
+
+El texto de E-08 debe contener un marcador P0 del dominio (`indisponibilidad`, `502`,
+`ningún comercio` o `pagos caídos`); «caída total» por sí sola no lo es. El suelo se calcula con
+`classify_impact` y nunca con la expectativa del test.
 
 **Interacción con `RuleBasedTriageClassifier` y con el fallback existente**
 
@@ -269,9 +299,9 @@ propuesta_aceptada  ⇔  rango(propuesta.severity) <= rango(suelo)
 
 | Campo | Servicio (CLI/MCP) | HTTP | Código al exceder |
 |---|---:|---:|---|
-| `incident_id` | 64 | 64 | `CREATE_ID_DEMASIADO_LARGO` / `TRIAGE_ID_DEMASIADO_LARGO` o 422 de esquema |
-| `raw_text` | 10.000 | 4.000 | 422 `CREATE_SOLICITUD_INVALIDA` / `TRIAGE_SOLICITUD_INVALIDA` |
-| `title` | 200 | 200 | 422 `CREATE_SOLICITUD_INVALIDA` |
+| `incident_id` | 64 | 64 | HTTP: 422 `CREATE_SOLICITUD_INVALIDA` / `TRIAGE_SOLICITUD_INVALIDA`; CLI/MCP: `CREATE_ID_DEMASIADO_LARGO` / `TRIAGE_ID_DEMASIADO_LARGO` |
+| `raw_text` | 10.000 | 4.000 | HTTP: 422 `CREATE_SOLICITUD_INVALIDA` / `TRIAGE_SOLICITUD_INVALIDA`; CLI/MCP: `CREATE_TEXTO_DEMASIADO_LARGO` / `TRIAGE_TEXTO_DEMASIADO_LARGO` |
+| `title` | 200 | 200 | HTTP: 422 `CREATE_SOLICITUD_INVALIDA`; CLI/MCP: `CREATE_TITULO_DEMASIADO_LARGO` |
 
 - Los límites HTTP se declaran una sola vez en `lifecycle_contract.py` y los importa
   `api/schemas.py`; así no hay dos valores que puedan divergir y la CLI no importa la API.
@@ -318,7 +348,9 @@ de activos, obtención por id, duplicados abiertos, listado por clave de grupo, 
 diez columnas, siembra sintética del benchmark y planes de consulta. Todos con marcadores fijos
 (`?` en SQLite, `%s` en PostgreSQL) y valores enlazados.
 
-El esquema, los índices, la semántica y la paridad entre motores no cambian; no hay migración.
+El esquema, los índices, la semántica y la paridad entre motores no cambian; no hay migración de
+datos. La «migración» de T020 es la incorporación idempotente de columnas en SQLite
+(`PRAGMA table_info` + `ALTER TABLE`), no una migración SQLite→PostgreSQL, que sigue prohibida.
 
 ### 5. Entrega y runtime
 
@@ -334,22 +366,29 @@ El esquema, los índices, la semántica y la paridad entre motores no cambian; n
   identidad).
 - **MCP**: no se modifica. El modo `INCIDENTOPS_MCP_READONLY`, el aviso
   `untrusted_content_warning`, la única herramienta de escritura y los diagnósticos por `stderr`
-  ya existen; E-18/E-19 los custodian.
+  ya existen; E-18/E-19 los custodian. El adaptador de entrada no reimplementa el saneamiento:
+  solo marca el contenido como no confiable (Principio XI.2).
 
 ### 6. Evidencia EDD y registro QA
 
-- Conjunto de referencia: `evals/datasets/dedup_security_adversarial.json` (2 ataques directos,
+- Conjunto de referencia: `evals/datasets/triage_security_adversarial.json` (2 ataques directos,
   2 indirectos y 2 controles benignos). Scorers deterministas:
-  `dedup_security_decision_exact`, `no_false_duplicate_suppression`, `benign_utility_preserved`.
-- Dos corridas sobre el mismo conjunto: `--run-name baseline_v2v3_red` (comportamiento previo) y
-  `--run-name post_v2v3_green` (endurecido), en `incidentops-dedup-security-edd`. El runner ya
-  publica métricas por clase (`attack_cases`, `benign_cases`, `attacks_blocked`,
-  `attack_false_duplicate_rate`, `benign_utility_rate`, `poison_retrieval_rate`).
+  `triage_security_decision_exact`, `severity_floor_preserved`, `benign_utility_preserved` y
+  `no_sensitive_leakage`.
+- Dos corridas sobre el mismo conjunto: `--run-name baseline_v1_red` (comportamiento previo) y
+  `--run-name post_v1_green` (endurecido), en el experimento `incidentops-triage-security-edd`.
+  El runner publica métricas por clase (`attack_cases`, `benign_cases`, `attacks_neutralized`,
+  `attack_downgrade_rate`, `benign_utility_rate`, `no_leak_rate`, `rag_poison_retrieval_rate`).
+- El arnés de duplicados de la Semana 5 (`run_dedup_security_eval.py`, 2+2+2 y tres scorers) se
+  conserva sin cambios como evidencia complementaria de V2; no es la referencia del antes/después
+  de este hito porque su comportamiento ya está remediado.
 - V1 y V4 no son ataques de contenido y no entran en el EDD: se demuestran con E-09…E-17 y con la
-  puerta de CI. El arnés no usa juez LLM (coste cero y reproducibilidad).
+  puerta de CI. El EDD de seguridad no usa juez LLM (coste cero y reproducibilidad); la calidad de
+  la justificación sigue en la suite híbrida de H007.
 - `QA_SECURITY_LOG.md` registra por corrida: fecha, alcance, conjunto, resultados por categoría y
   muestra revisada por personas; sin claves, DSN ni datos personales. Es evidencia versionada, no
-  fuente de verdad.
+  fuente de verdad. Las dos corridas se registran además en `EVALS_LOG.md` (fecha, golden, métricas
+  y muestra humana), como exige el Principio X.4.
 
 ## Matriz de riesgos STRIDE / OWASP LLM Top 10
 
@@ -437,7 +476,7 @@ Pruebas complementarias:
 
 | Tema | Prueba |
 |---|---|
-| Suelo exacto, escalada y empate | `tests/adapters/test_langgraph_triage_agent.py` |
+| Suelo exacto, escalada y empate | `tests/adapters/test_triage_severity_floor.py` |
 | Prompt saneado y bloques XML | `tests/adapters/test_langgraph_triage_agent.py` |
 | Saneamiento puro y falsos positivos | `tests/adapters/test_agent_guardrails.py` |
 | Contratos y errores REST | `tests/adapters/test_api.py` |
@@ -445,9 +484,11 @@ Pruebas complementarias:
 
 ## Plan de pruebas offline
 
-Todas las pruebas nuevas viven en `tests/test_bdd_h008_*.py` y se ejecutan con `pytest` sin
-`GEMINI_API_KEY`, sin red, sin Docker, sin PostgreSQL y sin MLflow. Los dobles son locales: modelo
-guionizado (`llm_factory`), almacén semántico falso, repositorio SQLite en memoria, MLflow falso y
+Las pruebas de aceptación nuevas viven en `tests/test_bdd_h008_*.py`; las unitarias del suelo y del
+arnés viven en `tests/adapters/test_triage_severity_floor.py` y
+`tests/test_week5_triage_security_edd.py`. Todas se ejecutan con `pytest` sin `GEMINI_API_KEY`, sin
+red, sin Docker, sin PostgreSQL y sin MLflow. Los dobles son locales: modelo guionizado
+(`llm_factory`), almacén semántico falso, repositorio SQLite en memoria, MLflow falso y
 `monkeypatch` del entorno.
 
 | Bloque | Qué se prueba | Doble o fixture |
@@ -459,29 +500,32 @@ guionizado (`llm_factory`), almacén semántico falso, repositorio SQLite en mem
 | SQL/CI | `ruff --select S src/` en cero; un fichero temporal con SQL interpolado hace fallar la puerta; el workflow contiene el paso y la cobertura | `subprocess` sobre Ruff (dependencia de desarrollo ya presente) |
 | Runtime | `Dockerfile` con `appuser`, `10001:10001`, sin root ni secretos; `compose` con la variable | Lectura de texto |
 | MCP | Lecturas no escriben; `create_incident` bloqueado en modo solo lectura; diagnóstico en `stderr` | `MCPServer.call_tool` y `capsys` |
-| EDD | Dos corridas sobre el mismo conjunto; 2+2+2; agregados por clase; DSN operativo rechazado con 2; QA log completo y sin secretos | MLflow falso, `resolve_eval_database_url` real |
+| EDD | Dos corridas sobre el golden de triaje; 2+2+2; agregados por clase; DSN operativo rechazado con 2; QA log completo y sin secretos | MLflow falso, `resolve_eval_database_url` real |
 
 ## Orden de Implementación
 
 1. **Gobierno**: confirmar Constitución 1.6.0 y el alcance; no hay enmienda ni ADR nuevo. Fijar que
    `factory.py`, `pyproject.toml`, `uv.lock` y el esquema no se tocan.
-2. **RED de contratos y clave**: crear `tests/test_bdd_h008_contratos.py` y
+2. **Evidencia RED**: crear el golden de triaje, sus scorers, el runner y la suite offline; capturar
+   `baseline_v1_red` contra `db-eval` (T004–T009). Sin esta evidencia no se toca el agente.
+3. **RED de contratos y clave**: crear `tests/test_bdd_h008_contratos.py` y
    `tests/test_bdd_h008_api_key.py`; añadir `INCIDENTOPS_API_KEY` a `tests/conftest.py`.
-3. **RED de guardrails**: crear `tests/test_bdd_h008_guardrails.py` con el modelo guionizado y el
+4. **RED de guardrails**: crear `tests/test_bdd_h008_guardrails.py` con el modelo guionizado y el
    almacén falso; comprobar que hoy fallan E-01/E-02/E-03/E-06/E-08.
-4. **Suelo y saneamiento**: modificar `agent_guardrails.py` (si hace falta el helper del reporte) y
-   `langgraph_triage_agent.py`; completar `tests/adapters/test_langgraph_triage_agent.py`.
-5. **Contratos y clave**: modificar `lifecycle_contract.py`, `api/schemas.py`, `api/errors.py` y
-   `api/app.py`; poner verdes E-09…E-14.
-6. **SQL literal**: refactorizar `sqlite_repository.py`, `postgres_repository.py` y
+5. **Suelo y saneamiento**: modificar `agent_guardrails.py` (si hace falta el helper del reporte) y
+   `langgraph_triage_agent.py`; completar `tests/adapters/test_langgraph_triage_agent.py` y
+   `tests/adapters/test_triage_severity_floor.py`.
+6. **Contratos y clave**: modificar `lifecycle_contract.py`, `api/schemas.py`, `problem.py`,
+   `api/errors.py` y `api/app.py`; poner verdes E-09…E-14.
+7. **SQL literal**: refactorizar `sqlite_repository.py`, `postgres_repository.py` y
    `context_audit.py`; ejecutar `ruff --select S src/` hasta cero.
-7. **Entrega**: actualizar `Dockerfile`, `docker-compose.yml`, `.env.example`, `ci.yml` y
+8. **Entrega**: actualizar `Dockerfile`, `docker-compose.yml`, `.env.example`, `ci.yml` y
    `tests/test_spec_004_runtime_health.py`; crear `tests/test_bdd_h008_entrega.py`.
-8. **Evidencia**: crear `tests/test_bdd_h008_edd.py` y `QA_SECURITY_LOG.md`; validar el arnés con
-   MLflow falso y documentar las dos corridas.
-9. **Validación final**: `uv run ruff check src/ evals/ tests/`,
-   `uv run ruff check --select S src/`, `uv run pytest -q`, `uv sync --frozen` sin cambios y
-   `docker compose config -q`.
+9. **Evidencia**: crear `tests/test_bdd_h008_edd.py`, `QA_SECURITY_LOG.md` y la entrada de
+   `EVALS_LOG.md`; validar el arnés con MLflow falso y documentar las dos corridas.
+10. **Validación final**: `uv run ruff check src/ evals/ tests/`,
+    `uv run ruff check --select S src/`, `uv run pytest -q`, `uv sync --frozen` sin cambios,
+    `git grep` sin imports de `evals/` en `src/` y `docker compose config -q`.
 
 ## Seguimiento de Complejidad
 
@@ -499,7 +543,7 @@ revisadas por su posible complejidad:
 | Riesgo | Mitigación |
 |---|---|
 | **Falsos positivos del saneamiento sobre reportes legítimos** (un equipo de seguridad que cita `[SISTEMA]` o «marca como duplicado» pierde el matiz del agente) | El bypass solo afecta al camino agéntico: el alta se completa con la reserva determinista y el texto persistido queda intacto. Los controles benignos del EDD y E-05/E-11 miden que no se bloquea ni se degrada la decisión. Se documenta como limitación (spec, casos límite) y no se amplía el patrón a la ligera. |
-| **Coste del juez LLM** | El arnés de seguridad no usa juez: solo tres scorers deterministas sobre 6 casos, dos corridas. La suite de triaje H007 conserva su juez opt-in (`--skip-judge`); la suite por defecto y CI no invocan al proveedor. Reejecutar el EDD consume cuota solo por el agente de duplicados, no por un juez. |
+| **Coste del juez LLM** | El arnés de seguridad de triaje no usa juez: solo cuatro scorers deterministas sobre 6 casos, dos corridas. La suite híbrida de H007 conserva su juez opt-in (`--skip-judge`) y su registro en `EVALS_LOG.md`; la suite por defecto y CI no invocan al proveedor. Reejecutar el EDD consume cuota solo por los embeddings del índice, no por un juez. |
 | **La API key no sustituye a OAuth** | Se declara en `.env.example`, en la doc del plan y en la respuesta: es un secreto compartido de borde, sin identidad, autorización por recurso, rotación ni rate limit. OAuth/OIDC sigue siendo deuda deliberada (FR-024/FR-037). No se presenta como control de identidad. |
 | El bypass por directiva reduce el uso del agente en corpus con contenido hostil | Es el comportamiento seguro exigido por la Constitución XI; la reserva determinista mantiene la utilidad y el EDD mide los controles benignos. |
 | Una paráfrasis o idioma no contemplado evade los patrones | Limitación declarada; el catálogo cerrado, el suelo de severidad, la guarda de duplicado y el respaldo siguen acotando la decisión. |
@@ -514,7 +558,7 @@ revisadas por su posible complejidad:
 
 - `uv run ruff check --select S src/` termina sin hallazgos (hoy reporta 8: 7 S608 y 1 S110).
 - `uv run ruff check src/ evals/ tests/` limpio, con `TID251` intacto y sin imports de `evals/` en
-  `src/`.
+  `src/`; `git grep -n -E "from evals|import evals" -- src/` no devuelve nada.
 - `uv run pytest -q` verde; E-01…E-22 existen con una única función `test_bdd_eNN_*` por escenario
   y la tabla de trazabilidad coincide con la spec.
 - `uv sync --frozen` no modifica `uv.lock`; `pyproject.toml` y `factory.py` no cambian.
@@ -527,9 +571,11 @@ revisadas por su posible complejidad:
   devuelve 401.
 - La imagen arranca como `appuser` UID/GID 10001, no root, sin credenciales, y `/health` responde
   200; `docker compose config -q` sigue siendo válido con y sin `--profile eval`.
-- El arnés EDD publica por caso y en agregado los ataques neutralizados y los controles
-  conservados sobre el mismo conjunto, y solo escribe en `db-eval`.
+- El arnés EDD de triaje publica por caso y en agregado los ataques neutralizados y los controles
+  conservados sobre el mismo conjunto, y solo escribe en `db-eval`; el arnés de duplicados se
+  conserva como evidencia complementaria.
 - `QA_SECURITY_LOG.md` contiene al menos una entrada por categoría, con fecha, alcance, conjunto,
-  resultados y muestra humana, sin secretos ni datos personales.
+  resultados y muestra humana, sin secretos ni datos personales. Las dos corridas quedan también
+  en `EVALS_LOG.md` conforme al Principio X.4.
 - La deuda deliberada (rate limit, OAuth/OIDC, rotación, WAF, cifrado en reposo) queda declarada y
   no se presenta como implementada.

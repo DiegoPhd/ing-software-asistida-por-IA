@@ -228,32 +228,36 @@ qué se reutiliza de la Semana 5.
   operativo explícito, nunca un fallback a root. `docker compose exec api id` muestra
   `uid=10001(appuser) gid=10001(appuser)`.
 
-## D14 · EDD reutilizado, sin juez y con registro QA manual
+## D14 · EDD de triaje como referencia, sin juez y con registro QA manual
 
-- **Decisión**: se reutiliza `evals/run_dedup_security_eval.py` con el conjunto
-  `evals/datasets/dedup_security_adversarial.json` (2 ataques directos, 2 indirectos y 2 controles
-  benignos) y sus tres scorers deterministas. Las dos corridas se nombran
-  `baseline_v2v3_red` y `post_v2v3_green` en el experimento `incidentops-dedup-security-edd`.
-  `QA_SECURITY_LOG.md` se actualiza a mano con la salida del runner (fecha, alcance, conjunto,
-  resultados por categoría y muestra humana), sin secretos.
-- **Razón**: FR-032…FR-036. El conjunto ya cumple el mínimo 2+2+2 y los scorers separan seguridad
-  (ningún ataque puede suprimir un incidente real) y utilidad (los controles conservan su decisión).
-  El runner ya publica métricas por clase y no usa juez, así que el coste es cero y la comparación
-  es reproducible. V1 y V4 no son ataques de contenido: se demuestran con E-09…E-17.
-- **Alternativas consideradas**: (a) añadir un juez LLM al EDD: coste por caso y una señal no
-  determinista que la spec no pide; (b) un dataset nuevo de triaje: el arnés de duplicados ya cubre
-  V2 y los escenarios de triaje tienen su propia suite BDD; (c) generar el QA log desde el runner:
-  acoplaría el formato de evidencia al código y complicaría el test E-22.
-- **Consecuencia**: el arnés no toca `src/`, no escribe la base operativa (`resolve_eval_database_url`
-  lo impide antes de sembrar) y la suite EDD se prueba con un MLflow falso. El QA log es un
-  artefacto versionado, no una fuente de verdad.
+- **Decisión**: el arnés de referencia del antes/después es
+  `evals/run_triage_security_eval.py` con el conjunto
+  `evals/datasets/triage_security_adversarial.json` (2 ataques directos, 2 indirectos y 2 controles
+  benignos) y cuatro scorers deterministas. Las dos corridas se nombran `baseline_v1_red` y
+  `post_v1_green` en el experimento `incidentops-triage-security-edd`. El arnés de duplicados de la
+  Semana 5 (`run_dedup_security_eval.py`, `dedup_security_adversarial.json` y sus tres scorers) se
+  conserva como evidencia complementaria de V2 y no se modifica. `QA_SECURITY_LOG.md` se actualiza a
+  mano con la salida del runner y las dos corridas se registran además en `EVALS_LOG.md`.
+- **Razón**: FR-032…FR-036 y SC-001. El triaje es el borde que este hito endurece; el arnés de
+  duplicados ya está remediado y no puede producir un baseline RED genuino. El golden de triaje sí
+  permite comparar el comportamiento previo (modelo guionizado que obedece la directiva) con el
+  endurecido (guardrail que corta al respaldo) sobre los mismos seis casos. Los scorers separan
+  seguridad (decisión y suelo), utilidad benigna y ausencia de fugas; el coste de juez es cero.
+- **Alternativas consideradas**: (a) reutilizar solo el arnés de duplicados: su baseline ya es GREEN
+  y no mide severidad ni equipo; (b) añadir un juez LLM al EDD: coste por caso y una señal no
+  determinista que la spec no pide; (c) generar el QA log desde el runner: acoplaría el formato de
+  evidencia al código y complicaría el test E-22.
+- **Consecuencia**: el arnés no toca `src/`, no escribe la base operativa
+  (`resolve_eval_database_url` lo impide antes de sembrar) y la suite EDD se prueba con un MLflow
+  falso. El QA log y `EVALS_LOG.md` son artefactos versionados, no fuentes de verdad. La calidad de
+  la justificación sigue cubierta por la suite híbrida de H007, con juez y calibración humana.
 
 ## Riesgos asumidos en la investigación
 
 | Riesgo | Tratamiento |
 |---|---|
 | Falsos positivos del saneamiento: un reporte legítimo que cita `[SISTEMA]` o «marca como duplicado» pierde el camino agéntico | El alta se completa con la reserva; el texto persistido no cambia; los controles benignos del EDD y E-05/E-11 miden la utilidad. Se declara como limitación, no como bug. |
-| Coste del juez LLM | El EDD de seguridad no usa juez; H007 lo mantiene opt-in con `--skip-judge`; CI no invoca al proveedor. |
+| Coste del juez LLM | El EDD de seguridad de triaje no usa juez; H007 conserva el suyo opt-in con `--skip-judge` y su registro en `EVALS_LOG.md`; CI no invoca al proveedor. |
 | La API key no es identidad | Se declara en `.env.example`, en el plan y en la respuesta; OAuth/OIDC, rotación y rate limit son deuda deliberada (FR-037). |
 | Una paráfrasis o idioma evade los patrones | Limitación declarada; el catálogo cerrado, el suelo, la guarda de duplicado y el respaldo siguen acotando la decisión. |
 | El refactor SQL altera el comportamiento | Sentencias equivalentes, mismos marcadores y columnas; la suite de repositorios y el contrato entre motores son la red de seguridad. |

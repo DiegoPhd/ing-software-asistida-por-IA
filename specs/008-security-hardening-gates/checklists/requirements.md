@@ -31,14 +31,14 @@
 
 ## Notes
 
-- Los identificadores `S608`, `bandit`, `appuser`/UID 10001 e `INCIDENTOPS_API_KEY`
+- Los identificadores `S608`, `ruff --select S`, `appuser`/UID 10001 e `INCIDENTOPS_API_KEY`
   se conservan porque son contratos de auditoría y despliegue exigidos por el
   encargo y por la Constitución 1.6.0 (Principio XI); no describen diseño interno.
 - Los códigos 422/401/200 son contrato público del borde, no detalle de
   implementación.
-- Los límites numéricos de longitud no se fijan en la especificación: se exige su
-  existencia, unicidad y unidad de medida, y su valor se decide en la
-  planificación técnica.
+- Los límites numéricos de longitud (64/200/10.000/4.000) quedaron cerrados en la
+  aclaración y en el encargo; la planificación solo los cablea en los contratos y
+  en el servicio.
 - Las rutas de prueba `tests/test_bdd_h008_*.py` son la suite de aceptación
   prevista; se materializan en la fase de tareas.
 - Sin marcadores `[NEEDS CLARIFICATION]`: las decisiones de alcance (clave sólo en
