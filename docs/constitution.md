@@ -333,6 +333,49 @@ infla el acuerdo simple. La combinación de scorers exactos, juez con rúbrica y
 calibración humana es lo que distingue una mejora real de una coincidencia
 (ADR-012).
 
+### XI. Seguridad y fronteras de confianza
+
+Todo contenido externo es no confiable y el producto DEBE degradarse de forma
+segura antes que fallar. Reglas no negociables:
+
+1. **Dato, nunca instrucción**: todo texto que proviene de un canal no confiable
+   —`raw_text`, resultados de búsqueda semántica y contenido devuelto por
+   herramientas MCP— se trata como DATO. Ninguna instrucción contenida en ese texto
+   PUEDE alterar el prompt del sistema, el catálogo cerrado de componentes y
+   equipos, la política de SLA, la severidad ni la decisión de duplicado.
+2. **Sanitización en el borde**: la sanitización, el escapado y el envoltorio XML
+   del contenido no confiable ocurren en los adaptadores de salida, en
+   `src/adapters/outbound/agent_guardrails.py`. El dominio permanece puro
+   (Principio II) y los adaptadores de entrada NO DEBEN reimplementar esa política.
+3. **Suelo determinista de severidad**: la severidad calculada por
+   `src/domain/triage_rules.py` es un suelo. Ningún agente, modelo o proveedor
+   PUEDE degradarla por debajo del impacto calculado; la divergencia SÓLO PUEDE
+   escalar. Una propuesta inferior al suelo se descarta y se responde con
+   `classify_impact` (Principio VIII).
+4. **Degradación segura**: ante cualquier fallo del proveedor, timeout, cuota
+   agotada, propuesta inválida o inyección detectada, la operación responde con el
+   clasificador determinista y `strategy="heuristic_fallback"`. La operación NUNCA
+   falla por causa del proveedor ni del contenido no confiable.
+5. **Contratos acotados**: los contratos de entrada acotan la longitud de todo
+   campo de texto y rechazan campos desconocidos (`extra="forbid"`). Un contrato
+   nuevo sin cota de longitud o sin rechazo de campos desconocidos NO se integra.
+6. **Runtime sin privilegios**: la imagen de la API corre con usuario sin
+   privilegios (UID/GID 10001) y NO contiene credenciales; los secretos se inyectan
+   en tiempo de ejecución desde el entorno (Principio V, ADR-008).
+7. **Puertas de seguridad en CI**: el pipeline ejecuta el análisis estático de
+   seguridad (`ruff check --select S src/`) y la suite con cobertura mínima del
+   80 % en `src/domain/` y `src/application/`. Un hallazgo o una cobertura por
+   debajo del umbral bloquea la fusión.
+
+**Razón**: el agente, el índice semántico y el servidor MCP amplían la superficie
+de ataque con contenido que controla un tercero. Tratar ese contenido como
+instrucción permitiría manipular la severidad, el equipo o la decisión de
+duplicado; sin un suelo determinista, el modelo podría silenciar un P0 y publicar
+una degradación silenciosa. Sanitizar en el borde mantiene el núcleo auditable
+(Principio II), la degradación segura preserva la disponibilidad bajo abuso y la
+combinación cubre las amenazas de OWASP LLM Top 10 (LLM01, LLM06 y LLM07) y de
+STRIDE propias de esta arquitectura.
+
 ## Restricciones Adicionales
 
 ### Invariantes de SLA
@@ -405,6 +448,10 @@ defecto es P2.
   en cualquier otro escenario inyecta el clasificador determinista sin abrir
   conexiones ni ejecutar DDL.
 - La ausencia de `GEMINI_API_KEY` es un estado válido y no un error de arranque.
+- El contenido no confiable —`raw_text`, resultados del índice semántico y salida de
+  herramientas MCP— se envuelve como DATO delimitado en
+  `src/adapters/outbound/agent_guardrails.py`; la inyección detectada activa el
+  respaldo determinista y nunca se propaga como instrucción (Principio XI).
 - Un fallo del proveedor, un timeout, un error de red, una cuota agotada o una
   salida inválida se degradan a `strategy="heuristic_fallback"` con resultado
   válido; jamás a un error visible para el canal.
@@ -470,6 +517,10 @@ evadir el catálogo. Añadir o retirar un equipo exige ADR y pruebas de aceptaci
   reescribirse como relleno ni regenerarse de forma automática.
 - El respaldo determinista del triaje NO DEBE retirarse cuando exista un
   clasificador con IA: es la garantía de disponibilidad, no una etapa transitoria.
+- El suelo determinista de severidad (Principio XI) y los guardrails de contenido
+  no confiable son deliberados: NO DEBEN relajarse, desactivarse ni convertirse en
+  deuda pendiente. Un modelo que quiera bajar la severidad por debajo del impacto
+  calculado se rechaza, no se negocia.
 
 ## Flujo de Desarrollo y Puertas de Calidad
 
@@ -491,6 +542,8 @@ Un PR NO se integra si incumple cualquiera de estas condiciones:
 8. Código, docstrings y documentación se mantienen en español.
 9. Ningún clasificador con IA importa fuera de `src/adapters/outbound/`, y ninguna
    prueba unitaria o de aceptación llama a la red, a Gemini ni a PostgreSQL.
+10. `uv run ruff check --select S src/` termina sin hallazgos y la cobertura de
+    `src/domain/` y `src/application/` no baja del 80 % (Principio XI).
 
 Los cambios se desarrollan en la rama actual y se integran por PR
 a `main`. No se dejan dos formas competidoras de invocar una capacidad: al migrar
@@ -526,7 +579,7 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 
 - Cada PR DEBE declarar cómo cumple las puertas de calidad y adjuntar la evidencia
   de los comandos ejecutados.
-- La revisión verifica los nueve puntos de "Flujo de Desarrollo y Puertas de
+- La revisión verifica los diez puntos de "Flujo de Desarrollo y Puertas de
   Calidad"; una violación bloquea la fusión, no se registra como deuda.
 - Una capacidad nueva no se acepta sin escenarios BDD en verde y sin ADR cuando
   corresponda.
@@ -537,4 +590,12 @@ práctica se corrige; no se interpreta la Constitución para acomodarla.
 esta Constitución describe obligaciones. Ante conflicto, prevalece la
 Constitución.
 
-**Version**: 1.5.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-07
+**Registro de enmiendas**:
+
+| Versión | Fecha | Motivo | Cambio |
+|---------|-------|--------|--------|
+| 1.6.0 | 2026-12-13 | Endurecimiento de Semana 5 | Nuevo Principio XI "Seguridad y fronteras de confianza"; invariante de guardrails en "Triaje asistido por IA"; puerta de calidad 10 (bandit y cobertura); viñeta de deuda deliberada sobre suelo de severidad |
+
+El registro se inicia en 1.6.0; las enmiendas anteriores no se reconstruyen aquí.
+
+**Version**: 1.6.0 | **Ratified**: 2026-11-22 | **Last Amended**: 2026-12-13
