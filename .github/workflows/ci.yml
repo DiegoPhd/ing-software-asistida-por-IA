@@ -1,0 +1,78 @@
+# Integración continua de IncidentOps.
+#
+# Se ejecuta en cada push a `main` y a las ramas de entrega `entregable-*`,
+# y en cada pull request cuyo destino sea `main`. Valida las cuatro fronteras
+# del entregable:
+#   1. instalación reproducible desde `uv.lock` con `uv sync --frozen`;
+#   2. estilo y fronteras hexagonales con Ruff (`TID` incluye `TID251`);
+#   3. la suite completa con cobertura mínima del 80 % en `src/domain` y
+#      `src/application` (las capas que concentran las reglas de negocio);
+#   4. la validez de `docker-compose.yml`, incluido el perfil `eval`, sin
+#      arrancar contenedores.
+#
+# No necesita secretos: `tests/conftest.py` fija `DATABASE_URL` a SQLite en
+# memoria y retira `GEMINI_API_KEY`/`GEMINI_MODEL`/`GEMINI_EMBEDDING_MODEL`,
+# de modo que el pipeline es determinista y no toca PostgreSQL ni Gemini.
+
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - "entregable-*"
+  pull_request:
+    branches:
+      - main
+
+# El pipeline solo lee el repositorio.
+permissions:
+  contents: read
+
+# Un push nuevo sobre la misma rama cancela la ejecución anterior.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Misma versión que la imagen de runtime (`Dockerfile` sobre python:3.12-slim),
+  # no la del runner de GitHub.
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  calidad:
+    name: Lint, pruebas y Compose
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar uv y Python
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          enable-cache: true
+
+      # `--frozen` instala exactamente lo que fija `uv.lock` (dependencias de
+      # runtime y el grupo `dev`) sin reescribir el archivo de bloqueo.
+      - name: Instalación reproducible
+        run: uv sync --frozen
+
+      # `TID` incluye `TID251`: protege las fronteras hexagonales (el CLI no
+      # importa la API, la evaluación no entra en dominio/aplicación).
+      - name: Lint (estilo + fronteras TID251)
+        run: uv run --frozen ruff check src/ evals/ tests/
+
+      - name: Pruebas con cobertura de dominio y aplicación
+        run: >-
+          uv run --frozen pytest -v
+          --cov=src/domain
+          --cov=src/application
+          --cov-report=term-missing
+          --cov-fail-under=80
+
+      # `config -q` solo valida y renderiza el Compose: no descarga imágenes
+      # ni arranca contenedores, por lo que no requiere el demonio de Docker.
+      - name: Validar docker-compose.yml (perfil eval)
+        run: docker compose --profile eval config -q
