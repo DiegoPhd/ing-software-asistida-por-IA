@@ -16,7 +16,11 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 from src.adapters.inbound import mcp_server
-from src.adapters.inbound.mcp_server import create_server, mcp
+from src.adapters.inbound.mcp_server import (
+    UNTRUSTED_CONTENT_WARNING,
+    create_server,
+    mcp,
+)
 from src.adapters.outbound.langgraph_triage_agent import RuleBasedTriageClassifier
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.application.services import IncidentService
@@ -438,6 +442,7 @@ def test_busqueda_semantica_devuelve_los_matches() -> None:
                 "status": "OPEN",
                 "similarity_score": 0.87,
                 "snippet": "La pasarela de pagos está caída.",
+                "untrusted_content_warning": UNTRUSTED_CONTENT_WARNING,
             }
         ],
     }

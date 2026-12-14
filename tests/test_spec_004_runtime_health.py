@@ -320,9 +320,12 @@ def test_el_dockerfile_es_multietapa_reproducible_y_sin_privilegios() -> None:
     assert "EXPOSE 8000" in dockerfile
     assert "uvicorn" in dockerfile.lower()
     assert "src.adapters.inbound.api.app:app" in dockerfile
-    usuario = [linea for linea in dockerfile.splitlines() if linea.strip().startswith("USER ")]
+    assert "groupadd --system --gid 10001 appuser" in dockerfile
+    assert "useradd --system --uid 10001 --gid appuser" in dockerfile
+    usuario = [linea.strip() for linea in dockerfile.splitlines() if linea.strip().startswith("USER ")]
     assert usuario
-    assert "10001" in usuario[-1]
+    assert usuario[-1] == "USER appuser"
+    assert "USER root" not in dockerfile
     assert "ARG" not in dockerfile or "PASSWORD" not in dockerfile
 
 

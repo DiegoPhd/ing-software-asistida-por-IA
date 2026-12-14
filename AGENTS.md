@@ -3,7 +3,7 @@
 > **Normativa:** `docs/constitution.md` consolida los invariantes del dominio, la
 > arquitectura hexagonal (ADR-003) y la gobernanza técnica. Este archivo es la guía
 > operativa del repositorio; si hay conflicto, prevalece la Constitución (versión
-> **1.5.0**).
+> **1.6.0**).
 
 ## What this repo is
 `IncidentOps` starter project for ISIA Week 1: a small Python 3.10 exercise that grew into a hexagonal layout for triage (H001), the active-incidents summary (H002) and the persistent lifecycle with duplicates and per-incident SLA (H003), with FastAPI + Typer over SQLite. `tiktoken` is used by the context audit. Each "reto" is a graded exercise.
@@ -63,6 +63,7 @@ Ruff is configured in `pyproject.toml` (`target-version = "py310"`, `select = ["
 - The semantic index is a derived projection, never a source of truth: it does not participate in the alta transaction, its loss only degrades recall, and it must never decide `duplicate_group_key`. Do not add a SQLite equivalent (the semantic layer is PostgreSQL + `GEMINI_API_KEY` only) and do not move `only_open`/`min_similarity` into SQL as if they were exact filters.
 - `strategy`/`triage_strategy` and `similar_incident_ids` are transport data: never add columns, never write them in `incidents` or `incident_embeddings`, and never let the agent decide `duplicate_group_key`, persist the triage or index anything. The triage stays read-only even when the agent and the semantic store are both available.
 - The agent's divergence from the deterministic rule is bounded, not removed: `RuleBasedTriageClassifier` remains the reserve and `classify_impact` remains the source of truth for the fallback. Do not delete the facade, do not make the agent mandatory and do not let the provider impose a team outside `team_for_component`.
+- El suelo de severidad y los guardrails son deliberados: ningún agente puede degradar la severidad por debajo de `classify_impact` (la divergencia sólo escala) y la sanitización con envoltorio XML de `raw_text`, del índice semántico y de las herramientas MCP vive en `src/adapters/outbound/agent_guardrails.py`. No los relajes, no los muevas al dominio y no dejes que una inyección detectada se propague como instrucción (Constitución 1.6.0, Principio XI).
 - `check_health` never runs DDL and never requires the tables: it only proves connectivity with `SELECT 1`. Schema creation is lazy/idempotent and retried on business operations.
 - There is no SQLite→PostgreSQL data migration and no versioned migrations; schema creation stays lazy and idempotent.
 - Publishing the database on `5432:5432` is deliberate: the local MCP server (`uv run ...`) and the container API must reach the same PostgreSQL. Do not close the port again to "restore" ADR-008: that document still describes the `postgres:16-alpine` + internal-only-port topology and is stale on this point.

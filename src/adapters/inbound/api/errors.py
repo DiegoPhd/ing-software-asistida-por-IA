@@ -67,6 +67,22 @@ def _respuesta(documento: Dict[str, Any]) -> JSONResponse:
     )
 
 
+def respuesta_no_autorizada() -> JSONResponse:
+    """Publica el 401 problem+json sin revelar la clave ni su configuración.
+
+    El detalle es genérico a propósito: no distingue una cabecera ausente de una
+    incorrecta ni expone la longitud, un prefijo o el valor esperado.
+    """
+    return _respuesta(
+        build_problem(
+            "AUTH_NO_AUTORIZADO",
+            "X-API-Key",
+            "La solicitud no incluye una cabecera X-API-Key válida.",
+            status=401,
+        )
+    )
+
+
 async def manejar_validacion_de_aplicacion(
     _request: Request, exc: ValidationError
 ) -> JSONResponse:

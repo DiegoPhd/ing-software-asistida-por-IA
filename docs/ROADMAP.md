@@ -126,6 +126,31 @@ heredados frente a los agentes LangGraph en métricas exactas y calidad de justi
 - **Deuda deliberada**: backend SQLite de MLflow sin alta disponibilidad; juez con el mismo modelo
   que el agente; sin observabilidad en vivo.
 
+## H008 · Endurecimiento de seguridad en adaptadores y quality gates — En curso
+
+Defender las fronteras de confianza del sistema con controles ejecutables y deterministas: que el
+contenido externo —reportes y fragmentos recuperados— se trate siempre como dato y nunca como
+instrucción, que las consultas dinámicas dejen de construirse por concatenación, que las entradas
+tengan límites explícitos y que la cadena de entrega verifique el endurecimiento en cada PR.
+
+- **Valor**: el sistema sigue prestando el mismo servicio cuando el proveedor de IA falla o recibe
+  texto manipulado, y la seguridad deja de depender de la disciplina del prompt o de la revisión
+  manual.
+- **Listo cuando**: los guardrails deterministas neutralizan directivas incrustadas en el reporte y
+  en los candidatos del índice sin bloquear el alta, el veredicto de duplicado solo se declara
+  positivo con evidencia anclada, las consultas SQL dinámicas quedan parametrizadas y auditadas
+  (`S608`), los contratos rechazan entradas fuera de límite, la API puede exigir API key cuando se
+  configure, el contenedor corre como usuario no-root `appuser` y el pipeline ejecuta `ruff --select
+  S`/`bandit` junto con el resto de gates.
+- **Deuda deliberada**: los guardrails son heurísticas deterministas y no resuelven la inyección de
+  prompts de forma general; no hay rate limiting, rotación de claves, TLS propio ni redacción de
+  datos personales antes de enviarlos al proveedor; la autenticación por API key es opcional y no
+  sustituye a un gateway de identidad.
+- **Evidencia**: [ADR-007](adr/007-estrategia-seguridad-y-guardrails-en-adaptadores.md).
+
+Nota de trazabilidad: este hito corresponde al «Hito 007» del taller de la Semana 5; en este
+repositorio el número 007 ya está ocupado por la evaluación de agentes.
+
 ---
 
 ## Criterios del roadmap

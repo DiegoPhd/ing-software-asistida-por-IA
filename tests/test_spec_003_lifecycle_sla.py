@@ -273,28 +273,53 @@ def test_us1_conflicto_de_identificador_es_conflicto_sin_sobrescribir(
 
 
 @pytest.mark.parametrize(
-    ("payload", "codigo"),
+    ("payload", "codigo_http", "codigo_cli"),
     [
-        ({"incident_id": "", "raw_text": TEXTO_P0}, "CREATE_ID_VACIO"),
-        ({"incident_id": "   ", "raw_text": TEXTO_P0}, "CREATE_ID_VACIO"),
-        ({"incident_id": "I" * 65, "raw_text": TEXTO_P0}, "CREATE_ID_DEMASIADO_LARGO"),
-        ({"incident_id": "INC-1", "raw_text": "   "}, "CREATE_TEXTO_VACIO"),
-        ({"incident_id": "INC-1", "raw_text": "a" * 10_001}, "CREATE_TEXTO_DEMASIADO_LARGO"),
+        (
+            {"incident_id": "", "raw_text": TEXTO_P0},
+            "CREATE_SOLICITUD_INVALIDA",
+            "CREATE_ID_VACIO",
+        ),
+        (
+            {"incident_id": "   ", "raw_text": TEXTO_P0},
+            "CREATE_ID_VACIO",
+            "CREATE_ID_VACIO",
+        ),
+        (
+            {"incident_id": "I" * 65, "raw_text": TEXTO_P0},
+            "CREATE_SOLICITUD_INVALIDA",
+            "CREATE_ID_DEMASIADO_LARGO",
+        ),
+        (
+            {"incident_id": "INC-1", "raw_text": "   "},
+            "CREATE_TEXTO_VACIO",
+            "CREATE_TEXTO_VACIO",
+        ),
+        (
+            {"incident_id": "INC-1", "raw_text": "a" * 10_001},
+            "CREATE_SOLICITUD_INVALIDA",
+            "CREATE_TEXTO_DEMASIADO_LARGO",
+        ),
     ],
 )
 def test_us1_entradas_invalidas_son_422_y_salida_2(
     base_temporal: Path,
     runner_cli: CliRunner,
     payload: Dict[str, str],
-    codigo: str,
+    codigo_http: str,
+    codigo_cli: str,
 ) -> None:
-    """FR-009: identificador o texto inválidos no persisten nada."""
+    """FR-009: identificador o texto inválidos no persisten nada.
+
+    H008 adelanta el rechazo al esquema HTTP (64/4.000/200) con el código de
+    solicitud inválida de la ruta; la CLI conserva los códigos del servicio.
+    """
     cliente = TestClient(create_app())
 
     respuesta = _alta_http(cliente, **payload)
 
     assert respuesta.status_code == 422
-    assert respuesta.json()["code"] == codigo
+    assert respuesta.json()["code"] == codigo_http
     assert "incident_id" not in respuesta.json() or "title" not in respuesta.json()
 
     salida = runner_cli.invoke(
@@ -309,7 +334,7 @@ def test_us1_entradas_invalidas_son_422_y_salida_2(
     )
     assert salida.exit_code == 2
     assert salida.stdout.strip() == ""
-    assert codigo in _error(salida)
+    assert codigo_cli in _error(salida)
     assert SQLiteIncidentRepository(str(base_temporal)).get_incident("INC-1") is None
 
 

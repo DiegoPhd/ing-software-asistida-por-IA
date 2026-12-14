@@ -9,11 +9,18 @@ la clasificación, el título derivado y el SLA vienen del dominio.
 from datetime import datetime
 from typing import Any, List, Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.adapters.inbound.triage_contract import TriageStrategy
 from src.application.services import IncidentCreationResult
 from src.domain.models import SLAEvaluationDetail
+
+# Cotas inclusivas del borde HTTP, medidas en caracteres. El servicio conserva
+# su propio techo (`MAX_RAW_TEXT = 10_000`) para CLI y MCP; estos valores son la
+# única definición de los límites HTTP y `schemas.py` los importa.
+MAX_INCIDENT_ID_HTTP = 64
+MAX_RAW_TEXT_HTTP = 4_000
+MAX_TITLE_HTTP = 200
 
 
 class CreateIncidentRequest(BaseModel):
@@ -21,9 +28,11 @@ class CreateIncidentRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    incident_id: str
-    raw_text: str
-    title: Optional[str] = None
+    incident_id: str = Field(min_length=1, max_length=MAX_INCIDENT_ID_HTTP)
+    raw_text: str = Field(min_length=1, max_length=MAX_RAW_TEXT_HTTP)
+    title: Optional[str] = Field(
+        default=None, min_length=1, max_length=MAX_TITLE_HTTP
+    )
     # Se recibe sin tipar para que un tipo incorrecto produzca
     # `CREATE_CREACION_INVALIDA` y no un error genérico de esquema (FR-024).
     created_at: Optional[Any] = None

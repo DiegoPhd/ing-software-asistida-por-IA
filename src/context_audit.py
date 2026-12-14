@@ -13,7 +13,7 @@ import ast
 import json
 from pathlib import Path
 import re
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 try:
     import tiktoken
@@ -21,6 +21,19 @@ except ImportError:
     tiktoken = None  # type: ignore[assignment]
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _contar_con_tiktoken(
+    text: str, encoding_name: str
+) -> Optional[Tuple[int, str]]:
+    """Cuenta con `tiktoken`; devuelve `None` si la librería falta o falla."""
+    if tiktoken is None:
+        return None
+    try:
+        enc = tiktoken.get_encoding(encoding_name)
+    except Exception:
+        return None
+    return len(enc.encode(text)), f"tiktoken ({encoding_name})"
 
 
 def count_tokens(text: str, encoding_name: str = "o200k_base") -> Tuple[int, str]:
@@ -32,12 +45,9 @@ def count_tokens(text: str, encoding_name: str = "o200k_base") -> Tuple[int, str
     if not text:
         return 0, encoding_name
 
-    if tiktoken is not None:
-        try:
-            enc = tiktoken.get_encoding(encoding_name)
-            return len(enc.encode(text)), f"tiktoken ({encoding_name})"
-        except Exception:
-            pass
+    exacto = _contar_con_tiktoken(text, encoding_name)
+    if exacto is not None:
+        return exacto
 
     # Respaldo BPE local en caso de ejecutar fuera del entorno virtual de `uv`
     chunks = re.findall(r"[A-Za-z_]+|\d+|\s+|[^\w\s]", text)

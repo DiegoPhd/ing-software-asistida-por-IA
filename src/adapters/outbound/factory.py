@@ -14,6 +14,7 @@ import os
 import threading
 from typing import Any, List, Optional
 
+from src.adapters.outbound.observability import configure_mlflow_tracing
 from src.adapters.outbound.postgres_repository import PostgresIncidentRepository
 from src.adapters.outbound.sqlite_repository import SQLiteIncidentRepository
 from src.adapters.outbound.system_clock import SystemClock
@@ -170,9 +171,12 @@ def build_incident_service(database_url: Optional[str] = None) -> IncidentServic
     cualquier motor y sin clave la fachada determinista; el almacén pgvector
     perezoso sólo existe con PostgreSQL y clave. El detector de duplicados
     conserva su regla (LangGraph sólo con PostgreSQL y clave; heurístico en el
-    resto). Construir el servicio no abre conexiones, no ejecuta DDL y no
-    importa el SDK del proveedor.
+    resto). La trazabilidad MLflow es opt-in (`MLFLOW_TRACING_ENABLED`) y se
+    configura aquí de forma idempotente; con la variable apagada no importa
+    `mlflow`. Construir el servicio no abre conexiones ni ejecuta DDL y, sin
+    trazabilidad, tampoco importa el SDK del proveedor.
     """
+    configure_mlflow_tracing()
     url = _leer_database_url(database_url)
     repositorio = create_repository(url)
     reloj = SystemClock()

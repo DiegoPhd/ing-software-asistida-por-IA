@@ -27,10 +27,10 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY src ./src
 
-RUN groupadd --system --gid 10001 incidentops \
-    && useradd --system --uid 10001 --gid incidentops --no-create-home incidentops
+RUN groupadd --system --gid 10001 appuser \
+    && useradd --system --uid 10001 --gid appuser --no-create-home appuser
 
-USER 10001:10001
+USER appuser
 
 EXPOSE 8000
 
